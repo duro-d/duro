@@ -1,0 +1,560 @@
+{
+  "source": "baa160191bc2dafde0b1d148db1c86a913eec05a",
+  "docker_server": "29.8.2",
+  "go": "go version go1.27.1 darwin/arm64",
+  "python": "3.12.10",
+  "GOOS": "linux",
+  "GOARCH": "arm64",
+  "CGO_ENABLED": "0",
+  "etcd_image": "quay.io/coreos/etcd:v3.6.5@sha256:3397341272b9e0a6f44d7e3fc7c321c6efe6cbe82ce866b9b01d0c704bfc5bf3",
+  "workers": 1,
+  "routers_alive_before_each_crash": 1,
+  "assignment_lease": "120s",
+  "policy": "hrw",
+  "inputs": "fixed synthetic quota",
+  "events": [
+    {
+      "event": "dependencies",
+      "etcd": "edc8d949231b",
+      "mock": "f70836c4dc9f"
+    },
+    {
+      "event": "start",
+      "generation": 0,
+      "container": "1842110d58eb",
+      "registered_term": 3,
+      "read_only_rootfs": true,
+      "mounts": [
+        {
+          "type": "bind",
+          "dst": "/app",
+          "rw": false
+        }
+      ],
+      "initial_metrics": {
+        "duro_routing_cache_entries": 0,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 0,
+        "duro_routing_cache_stale_total": 0
+      }
+    },
+    {
+      "event": "register",
+      "op": "registerType",
+      "object_id": null,
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "sha256": "96134bacb3e58842b5ebb124732e1ac47733b329c6d98dd5965d27158bca106a",
+        "type": "quota",
+        "version": "1"
+      }
+    },
+    {
+      "event": "create",
+      "op": "create",
+      "object_id": "restart-quota-1",
+      "request_id": "init-1",
+      "status": 200,
+      "response": {
+        "object_id": "restart-quota-1",
+        "result": null
+      }
+    },
+    {
+      "event": "debit",
+      "op": "invoke",
+      "object_id": "restart-quota-1",
+      "request_id": "debit-1",
+      "status": 200,
+      "response": {
+        "result": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "before crash",
+      "op": "read",
+      "object_id": "restart-quota-1",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "kv": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "before crash description",
+      "op": "describe",
+      "object_id": "restart-quota-1",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "methods": [
+          "spend",
+          "getRemaining"
+        ],
+        "object_id": "restart-quota-1",
+        "type": "quota",
+        "version": "1"
+      }
+    },
+    {
+      "event": "all gateways stopped",
+      "container": "1842110d58eb",
+      "exit_code": 137,
+      "signal": "SIGKILL",
+      "warm_metrics": {
+        "duro_routing_cache_entries": 1,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 1,
+        "duro_routing_cache_stale_total": 0,
+        "duro_routing_rpc_seconds_count{method=\"/duro.v1.PlacementService/GetOwner\",status=\"OK\"}": 1
+      }
+    },
+    {
+      "event": "start",
+      "generation": 1,
+      "container": "41aff0da93ff",
+      "registered_term": 4,
+      "read_only_rootfs": true,
+      "mounts": [
+        {
+          "type": "bind",
+          "dst": "/app",
+          "rw": false
+        }
+      ],
+      "initial_metrics": {
+        "duro_routing_cache_entries": 0,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 0,
+        "duro_routing_cache_stale_total": 0
+      }
+    },
+    {
+      "event": "cold read",
+      "op": "read",
+      "object_id": "restart-quota-1",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "kv": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "cold describe",
+      "op": "describe",
+      "object_id": "restart-quota-1",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "methods": [
+          "spend",
+          "getRemaining"
+        ],
+        "object_id": "restart-quota-1",
+        "type": "quota",
+        "version": "1"
+      }
+    },
+    {
+      "event": "replay",
+      "op": "invoke",
+      "object_id": "restart-quota-1",
+      "request_id": "debit-1",
+      "status": 200,
+      "response": {
+        "result": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "cold route lookup",
+      "before": {
+        "duro_routing_cache_entries": 0,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 0,
+        "duro_routing_cache_stale_total": 0
+      },
+      "after": {
+        "duro_routing_cache_entries": 1,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 1,
+        "duro_routing_cache_stale_total": 0,
+        "duro_routing_rpc_seconds_count{method=\"/duro.v1.PlacementService/GetOwner\",status=\"OK\"}": 1
+      }
+    },
+    {
+      "event": "distinct debit",
+      "op": "invoke",
+      "object_id": "restart-quota-1",
+      "request_id": "next-1",
+      "status": 200,
+      "response": {
+        "result": {
+          "remaining": 5
+        }
+      }
+    },
+    {
+      "event": "verify one effect per ID",
+      "op": "read",
+      "object_id": "restart-quota-1",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "kv": {
+          "remaining": 5
+        }
+      }
+    },
+    {
+      "event": "create",
+      "op": "create",
+      "object_id": "restart-quota-2",
+      "request_id": "init-2",
+      "status": 200,
+      "response": {
+        "object_id": "restart-quota-2",
+        "result": null
+      }
+    },
+    {
+      "event": "debit",
+      "op": "invoke",
+      "object_id": "restart-quota-2",
+      "request_id": "debit-2",
+      "status": 200,
+      "response": {
+        "result": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "before crash",
+      "op": "read",
+      "object_id": "restart-quota-2",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "kv": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "before crash description",
+      "op": "describe",
+      "object_id": "restart-quota-2",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "methods": [
+          "spend",
+          "getRemaining"
+        ],
+        "object_id": "restart-quota-2",
+        "type": "quota",
+        "version": "1"
+      }
+    },
+    {
+      "event": "all gateways stopped",
+      "container": "41aff0da93ff",
+      "exit_code": 137,
+      "signal": "SIGKILL",
+      "warm_metrics": {
+        "duro_routing_cache_entries": 2,
+        "duro_routing_cache_hits_total": 1,
+        "duro_routing_cache_misses_total": 2,
+        "duro_routing_cache_stale_total": 0,
+        "duro_routing_rpc_seconds_count{method=\"/duro.v1.PlacementService/GetOwner\",status=\"OK\"}": 2
+      }
+    },
+    {
+      "event": "start",
+      "generation": 2,
+      "container": "e007be6a6895",
+      "registered_term": 6,
+      "read_only_rootfs": true,
+      "mounts": [
+        {
+          "type": "bind",
+          "dst": "/app",
+          "rw": false
+        }
+      ],
+      "initial_metrics": {
+        "duro_routing_cache_entries": 0,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 0,
+        "duro_routing_cache_stale_total": 0
+      }
+    },
+    {
+      "event": "cold read",
+      "op": "read",
+      "object_id": "restart-quota-2",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "kv": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "cold describe",
+      "op": "describe",
+      "object_id": "restart-quota-2",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "methods": [
+          "spend",
+          "getRemaining"
+        ],
+        "object_id": "restart-quota-2",
+        "type": "quota",
+        "version": "1"
+      }
+    },
+    {
+      "event": "replay",
+      "op": "invoke",
+      "object_id": "restart-quota-2",
+      "request_id": "debit-2",
+      "status": 200,
+      "response": {
+        "result": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "cold route lookup",
+      "before": {
+        "duro_routing_cache_entries": 0,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 0,
+        "duro_routing_cache_stale_total": 0
+      },
+      "after": {
+        "duro_routing_cache_entries": 1,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 1,
+        "duro_routing_cache_stale_total": 0,
+        "duro_routing_rpc_seconds_count{method=\"/duro.v1.PlacementService/GetOwner\",status=\"OK\"}": 1
+      }
+    },
+    {
+      "event": "distinct debit",
+      "op": "invoke",
+      "object_id": "restart-quota-2",
+      "request_id": "next-2",
+      "status": 200,
+      "response": {
+        "result": {
+          "remaining": 5
+        }
+      }
+    },
+    {
+      "event": "verify one effect per ID",
+      "op": "read",
+      "object_id": "restart-quota-2",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "kv": {
+          "remaining": 5
+        }
+      }
+    },
+    {
+      "event": "create",
+      "op": "create",
+      "object_id": "restart-quota-3",
+      "request_id": "init-3",
+      "status": 200,
+      "response": {
+        "object_id": "restart-quota-3",
+        "result": null
+      }
+    },
+    {
+      "event": "debit",
+      "op": "invoke",
+      "object_id": "restart-quota-3",
+      "request_id": "debit-3",
+      "status": 200,
+      "response": {
+        "result": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "before crash",
+      "op": "read",
+      "object_id": "restart-quota-3",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "kv": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "before crash description",
+      "op": "describe",
+      "object_id": "restart-quota-3",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "methods": [
+          "spend",
+          "getRemaining"
+        ],
+        "object_id": "restart-quota-3",
+        "type": "quota",
+        "version": "1"
+      }
+    },
+    {
+      "event": "all gateways stopped",
+      "container": "e007be6a6895",
+      "exit_code": 137,
+      "signal": "SIGKILL",
+      "warm_metrics": {
+        "duro_routing_cache_entries": 2,
+        "duro_routing_cache_hits_total": 1,
+        "duro_routing_cache_misses_total": 2,
+        "duro_routing_cache_stale_total": 0,
+        "duro_routing_rpc_seconds_count{method=\"/duro.v1.PlacementService/GetOwner\",status=\"OK\"}": 2
+      }
+    },
+    {
+      "event": "start",
+      "generation": 3,
+      "container": "ca9643d6dded",
+      "registered_term": 8,
+      "read_only_rootfs": true,
+      "mounts": [
+        {
+          "type": "bind",
+          "dst": "/app",
+          "rw": false
+        }
+      ],
+      "initial_metrics": {
+        "duro_routing_cache_entries": 0,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 0,
+        "duro_routing_cache_stale_total": 0
+      }
+    },
+    {
+      "event": "cold read",
+      "op": "read",
+      "object_id": "restart-quota-3",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "kv": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "cold describe",
+      "op": "describe",
+      "object_id": "restart-quota-3",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "methods": [
+          "spend",
+          "getRemaining"
+        ],
+        "object_id": "restart-quota-3",
+        "type": "quota",
+        "version": "1"
+      }
+    },
+    {
+      "event": "replay",
+      "op": "invoke",
+      "object_id": "restart-quota-3",
+      "request_id": "debit-3",
+      "status": 200,
+      "response": {
+        "result": {
+          "remaining": 7
+        }
+      }
+    },
+    {
+      "event": "cold route lookup",
+      "before": {
+        "duro_routing_cache_entries": 0,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 0,
+        "duro_routing_cache_stale_total": 0
+      },
+      "after": {
+        "duro_routing_cache_entries": 1,
+        "duro_routing_cache_hits_total": 0,
+        "duro_routing_cache_misses_total": 1,
+        "duro_routing_cache_stale_total": 0,
+        "duro_routing_rpc_seconds_count{method=\"/duro.v1.PlacementService/GetOwner\",status=\"OK\"}": 1
+      }
+    },
+    {
+      "event": "distinct debit",
+      "op": "invoke",
+      "object_id": "restart-quota-3",
+      "request_id": "next-3",
+      "status": 200,
+      "response": {
+        "result": {
+          "remaining": 5
+        }
+      }
+    },
+    {
+      "event": "verify one effect per ID",
+      "op": "read",
+      "object_id": "restart-quota-3",
+      "request_id": null,
+      "status": 200,
+      "response": {
+        "kv": {
+          "remaining": 5
+        }
+      }
+    },
+    {
+      "event": "dependency stayed alive",
+      "container": "edc8d949231b",
+      "state": "true 0"
+    },
+    {
+      "event": "dependency stayed alive",
+      "container": "f70836c4dc9f",
+      "state": "true 0"
+    },
+    {
+      "event": "passed",
+      "crashes": 3
+    }
+  ]
+}

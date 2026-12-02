@@ -1,0 +1,22 @@
+{
+  "source": "baa160191bc2dafde0b1d148db1c86a913eec05a",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "python": "3.12.10",
+  "redis_version": "Redis server v=8.4.0 sha=00000000:1 malloc=libc bits=64 build=971513cac427afef",
+  "seeds": [
+    19,
+    37,
+    71
+  ],
+  "gateways": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "budget_entries": 128,
+  "logical_tick_ms": 25,
+  "ttl_ticks": 1200,
+  "calls_per_phase": 1024,
+  "driver_sha256": "80c67717383234c97f45a230a028149f4530dceea30f16a4b8a13cf77176b925"
+}

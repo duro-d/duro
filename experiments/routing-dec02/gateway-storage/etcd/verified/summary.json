@@ -1,0 +1,27 @@
+{
+  "image": "quay.io/coreos/etcd@sha256:3397341272b9e0a6f44d7e3fc7c321c6efe6cbe82ce866b9b01d0c704bfc5bf3",
+  "server": "3.6.5",
+  "docker": "29.8.2",
+  "leader_before_fault": "member1",
+  "killed_in_order": [
+    "member2",
+    "member3"
+  ],
+  "cas_2_of_3": {
+    "value": "two",
+    "mod_revision": 3
+  },
+  "cas_1_of_3": {
+    "rc": 1,
+    "client_deadline_s": 3,
+    "error": "Error: etcdserver: request timed out"
+  },
+  "reconciled": {
+    "value": "three",
+    "mod_revision": 4
+  },
+  "recovered_cas": {
+    "value": "four",
+    "mod_revision": 5
+  }
+}

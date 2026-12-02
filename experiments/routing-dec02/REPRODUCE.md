@@ -85,3 +85,18 @@ python3 "$lab/scale-http/summarize.py" "$out/http-cold" "$out/http-sampled" --ou
 ```
 
 Каждый запуск run.py поднимает 30 отдельных стендов по очереди. Нужен Docker и свободные loopback-порты. Для проверки одного размера можно добавить `--sizes 100`, для одного корпуса — `--seeds 104729`. Для сравнения назначений оставьте обе политики. В `operations.csv` каждого прогона сохранены сумма списания, рассчитанное и фактическое значения, статус и код HTTP. Сводный скрипт восстанавливает историю квот по этим данным и сопоставляет исполнителей по журналам шлюза. [Постановка и результаты](scale-http/README.md) · [Сводка по размерам пулов](scale-http/coverage.csv) · [Все 60 прогонов](scale-http/cases.csv)
+
+
+## Хранение данных gateway
+
+Для [сравнения вариантов](gateway-storage/README.md) подготовьте `lab`, `src` и `out` по инструкции в начале страницы. Для сравнения кешей нужен локальный `redis-server` в PATH (в опыте использовался Redis 8.4.0). Остальным драйверам нужен Docker, а для холодного старта — ещё и Go. PostgreSQL и etcd используют образы из локального кеша Docker. В файлах результатов сохранены digest конкретных образов.
+
+```sh
+docker pull postgres:18-alpine
+docker pull quay.io/coreos/etcd:v3.6.5
+python3 "$lab/gateway-storage/shared-cache/run.py" --out "$out/shared-cache"
+python3 "$lab/gateway-storage/restart/run.py" "$src" --out "$out/restart"
+python3 "$lab/gateway-storage/postgres/run.py" "$out/separate-db"
+python3 "$lab/gateway-storage/etcd/run.py" "$out/etcd-quorum"
+python3 "$lab/gateway-storage/consul/run.py" --out "$out/consul-session"
+```
