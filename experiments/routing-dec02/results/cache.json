@@ -1,0 +1,134 @@
+[
+  {
+    "Trace": "repeat",
+    "Resolver": "directory",
+    "Steps": 12000,
+    "SourceCalls": 12000,
+    "HRWSelections": 0,
+    "Cache": null
+  },
+  {
+    "Trace": "repeat",
+    "Resolver": "hrw",
+    "Steps": 12000,
+    "SourceCalls": 0,
+    "HRWSelections": 12000,
+    "Cache": null
+  },
+  {
+    "Trace": "repeat",
+    "Resolver": "lru_30s",
+    "Steps": 12000,
+    "SourceCalls": 1,
+    "HRWSelections": 0,
+    "Cache": {
+      "Hits": 11999,
+      "Misses": 1,
+      "Stale": 0,
+      "Entries": 1,
+      "Bytes": 264
+    }
+  },
+  {
+    "Trace": "repeat",
+    "Resolver": "lru_250ms",
+    "Steps": 12000,
+    "SourceCalls": 48,
+    "HRWSelections": 0,
+    "Cache": {
+      "Hits": 11952,
+      "Misses": 48,
+      "Stale": 0,
+      "Entries": 1,
+      "Bytes": 264
+    }
+  },
+  {
+    "Trace": "cycle",
+    "Resolver": "directory",
+    "Steps": 12000,
+    "SourceCalls": 12000,
+    "HRWSelections": 0,
+    "Cache": null
+  },
+  {
+    "Trace": "cycle",
+    "Resolver": "hrw",
+    "Steps": 12000,
+    "SourceCalls": 0,
+    "HRWSelections": 12000,
+    "Cache": null
+  },
+  {
+    "Trace": "cycle",
+    "Resolver": "lru_30s",
+    "Steps": 12000,
+    "SourceCalls": 12000,
+    "HRWSelections": 0,
+    "Cache": {
+      "Hits": 0,
+      "Misses": 12000,
+      "Stale": 0,
+      "Entries": 128,
+      "Bytes": 33792
+    }
+  },
+  {
+    "Trace": "cycle",
+    "Resolver": "lru_250ms",
+    "Steps": 12000,
+    "SourceCalls": 12000,
+    "HRWSelections": 0,
+    "Cache": {
+      "Hits": 0,
+      "Misses": 12000,
+      "Stale": 0,
+      "Entries": 128,
+      "Bytes": 33792
+    }
+  },
+  {
+    "Trace": "skew",
+    "Resolver": "directory",
+    "Steps": 12000,
+    "SourceCalls": 12000,
+    "HRWSelections": 0,
+    "Cache": null
+  },
+  {
+    "Trace": "skew",
+    "Resolver": "hrw",
+    "Steps": 12000,
+    "SourceCalls": 0,
+    "HRWSelections": 12000,
+    "Cache": null
+  },
+  {
+    "Trace": "skew",
+    "Resolver": "lru_30s",
+    "Steps": 12000,
+    "SourceCalls": 2368,
+    "HRWSelections": 0,
+    "Cache": {
+      "Hits": 9632,
+      "Misses": 2368,
+      "Stale": 0,
+      "Entries": 128,
+      "Bytes": 33792
+    }
+  },
+  {
+    "Trace": "skew",
+    "Resolver": "lru_250ms",
+    "Steps": 12000,
+    "SourceCalls": 3710,
+    "HRWSelections": 0,
+    "Cache": {
+      "Hits": 8290,
+      "Misses": 3710,
+      "Stale": 0,
+      "Entries": 128,
+      "Bytes": 33792
+    }
+  }
+]
