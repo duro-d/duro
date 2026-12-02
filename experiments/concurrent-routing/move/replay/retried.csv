@@ -1,0 +1,9 @@
+object,id,stage,attempt,replica,start_ns,end_ns,status,code,remaining
+subject,id-0-13,spend,1,1,24220166,26393666,503,UNAVAILABLE,
+subject,id-4-13,spend,1,0,24294916,26487666,503,UNAVAILABLE,
+subject,id-2-14,spend,1,0,24358000,26560166,503,UNAVAILABLE,
+subject,id-6-13,spend,1,1,24788500,26443166,503,UNAVAILABLE,
+subject,id-0-13,spend,2,0,36535916,37724000,200,OK,945
+subject,id-4-13,spend,2,1,36568916,38238541,200,OK,943
+subject,id-6-13,spend,2,0,36600000,37658458,200,OK,946
+subject,id-2-14,spend,2,1,36668500,37939625,200,OK,944

@@ -1,0 +1,13 @@
+seed,mode,replica,leader,http_invoke,get_owner,stale
+731,stable,0,0,194,0,0
+731,stable,1,1,222,0,0
+731,move,0,1,194,2,2
+731,move,1,0,222,1,2
+1301,stable,0,1,212,0,0
+1301,stable,1,0,204,0,0
+1301,move,0,1,212,2,3
+1301,move,1,0,204,1,1
+2027,stable,0,1,217,0,0
+2027,stable,1,0,199,0,0
+2027,move,0,1,217,2,4
+2027,move,1,0,199,1,1
