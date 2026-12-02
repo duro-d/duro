@@ -1,0 +1,68 @@
+{
+  "separate_read": {
+    "confirmed_wait": null,
+    "transfer_rows": 1,
+    "old_mutation_rows": 1,
+    "receipt_rows": 1,
+    "final_owner": "B",
+    "final_epoch": 2,
+    "remaining": 7,
+    "receipts": 1,
+    "receipt_result": 7
+  },
+  "conditional_after_transfer": {
+    "confirmed_wait": null,
+    "transfer_rows": 1,
+    "old_mutation_rows": 0,
+    "receipt_rows": 0,
+    "final_owner": "B",
+    "final_epoch": 2,
+    "remaining": 10,
+    "receipts": 0,
+    "receipt_result": null
+  },
+  "transfer_holds_lock": {
+    "confirmed_wait": "transfer blocks old mutation",
+    "transfer_rows": 1,
+    "old_mutation_rows": 0,
+    "receipt_rows": 0,
+    "final_owner": "B",
+    "final_epoch": 2,
+    "remaining": 10,
+    "receipts": 0,
+    "receipt_result": null
+  },
+  "mutation_holds_lock": {
+    "confirmed_wait": "old mutation blocks transfer",
+    "transfer_rows": 1,
+    "old_mutation_rows": 1,
+    "receipt_rows": 1,
+    "final_owner": "B",
+    "final_epoch": 2,
+    "remaining": 7,
+    "receipts": 1,
+    "receipt_result": 7
+  },
+  "same_worker_new_epoch_without_epoch_check": {
+    "confirmed_wait": null,
+    "transfer_rows": 1,
+    "old_mutation_rows": 1,
+    "receipt_rows": 1,
+    "final_owner": "A",
+    "final_epoch": 2,
+    "remaining": 7,
+    "receipts": 1,
+    "receipt_result": 7
+  },
+  "same_worker_new_epoch_with_epoch_check": {
+    "confirmed_wait": null,
+    "transfer_rows": 1,
+    "old_mutation_rows": 0,
+    "receipt_rows": 0,
+    "final_owner": "A",
+    "final_epoch": 2,
+    "remaining": 10,
+    "receipts": 0,
+    "receipt_result": null
+  }
+}

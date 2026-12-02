@@ -1,0 +1,11 @@
+{
+  "cache": {
+    "Hits": 0,
+    "Misses": 64,
+    "Stale": 0,
+    "Entries": 1,
+    "Bytes": 262
+  },
+  "source_calls": 1,
+  "waiters": 64
+}

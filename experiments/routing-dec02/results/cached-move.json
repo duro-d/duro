@@ -1,0 +1,31 @@
+{
+  "direct_after_transfer": {
+    "object_id": "a/b",
+    "worker_id": "w1",
+    "epoch": 2
+  },
+  "gateway_attempts": [
+    "w3/1 k",
+    "w1/2 k"
+  ],
+  "gateway_lookup_calls": 2,
+  "gateway_stats": {
+    "Hits": 2,
+    "Misses": 2,
+    "Stale": 1,
+    "Entries": 1,
+    "Bytes": 261
+  },
+  "hrw_after_transfer": "w3",
+  "new_owner": {
+    "object_id": "a/b",
+    "worker_id": "w1",
+    "epoch": 2
+  },
+  "old_owner": {
+    "object_id": "a/b",
+    "worker_id": "w3",
+    "epoch": 1
+  },
+  "stub_effects": 1
+}

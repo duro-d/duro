@@ -1,0 +1,36 @@
+=== RUN   TestClientLabRegistration
+    client_lab_test.go:161: identical package twice: OK; changed bytes, old digest: 400; valid different digest, same version: 409 CODE_VERSION_CONFLICT
+    client_lab_test.go:174: teststand permits Quota package with no init/methods exports; a new type with actual quota.js gives 400
+--- PASS: TestClientLabRegistration (0.01s)
+=== RUN   TestClientLabReplayIdentity
+    client_lab_test.go:199: create(10) == create(1e1); cross-kind reuse: REQUEST_ID_CONFLICT; fresh create: OBJECT_ALREADY_EXISTS; each object 10 -> 7; field order/numeric spelling replay, reordered array conflicts
+--- PASS: TestClientLabReplayIdentity (0.02s)
+=== RUN   TestClientLabRejectedInit
+    client_lab_test.go:219: init rejection "Invalid quota" survives later create; invisible to read/describe until successful init; changed input/same ID conflicts before the object exists
+--- PASS: TestClientLabRejectedInit (0.01s)
+=== RUN   TestClientLabLostReplies
+    client_lab_test.go:258: a fresh Do on the same mutation after unknown=true gets 401 unknown=false although the first Do committed
+    client_lab_test.go:262: three 200 replies suppressed after handler completion: SDK status=0, code empty, original generated ID, unknown=true; same ID replays 7; new ID spends again -> 4
+--- PASS: TestClientLabLostReplies (0.05s)
+=== RUN   TestClientLabReadWithWorkerUnavailable
+    client_lab_test.go:286: worker down: read 7, describe v1, repeat of previously committed getRemaining -> 503 UNAVAILABLE/unknown; worker restored: old ID returns 10, fresh ID returns 7
+--- PASS: TestClientLabReadWithWorkerUnavailable (0.09s)
+=== RUN   TestClientLabHTTPLimitsAndEnvelope
+    client_lab_test.go:346: 65536 B full JSON accepted by SDK + gateway; 65537 B -> SDK local 413 and HTTP 413; missing request_id/argument or extra field -> 400; invoke response has only result, no request_id header
+--- PASS: TestClientLabHTTPLimitsAndEnvelope (0.03s)
+=== RUN   TestClientLabFourEndpoints
+    client_lab_test.go:373: two exhausted Do calls on four URLs: visits=[2 2 2 0]; 503 OVERLOADED, unknown=false, remaining=10. New client starting at fourth URL, same ID: remaining=7
+--- PASS: TestClientLabFourEndpoints (0.18s)
+=== RUN   TestClientLabWorkerFailures
+=== RUN   TestClientLabWorkerFailures/execution-timeout
+    client_lab_test.go:401: 504 EXECUTION_TIMEOUT, attempts=1 unknown=false; read=10; resume -> 7
+=== RUN   TestClientLabWorkerFailures/overloaded
+    client_lab_test.go:401: 503 OVERLOADED, attempts=3 unknown=false; read=10; resume -> 7
+=== RUN   TestClientLabWorkerFailures/precommit
+    client_lab_test.go:401: 503 UNAVAILABLE, attempts=3 unknown=true; read=10; resume -> 7
+--- PASS: TestClientLabWorkerFailures (0.25s)
+    --- PASS: TestClientLabWorkerFailures/execution-timeout (0.01s)
+    --- PASS: TestClientLabWorkerFailures/overloaded (0.11s)
+    --- PASS: TestClientLabWorkerFailures/precommit (0.13s)
+PASS
+ok  	github.com/duro-d/duro/routing/sdk	1.974s

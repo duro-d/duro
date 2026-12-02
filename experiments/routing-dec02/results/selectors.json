@@ -1,0 +1,364 @@
+{
+  "hrw": {
+    "objects": 500000,
+    "remap": {
+      "AddedRemap": {
+        "min": 0.24805,
+        "median": 0.24936,
+        "max": 0.25062,
+        "pooled": 0.249538
+      },
+      "AddedBetweenOld": {
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0,
+        "pooled": 0.0
+      },
+      "RemovedRemap": {
+        "min": 0.24728,
+        "median": 0.25098,
+        "max": 0.25238,
+        "pooled": 0.25045
+      },
+      "RemovedBetweenSurvivors": {
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0,
+        "pooled": 0.0
+      },
+      "ReorderedRemap": {
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0,
+        "pooled": 0.0
+      }
+    },
+    "distribution": {
+      "CountsBeforeAdd": {
+        "shares": {
+          "w-000": 0.334148,
+          "w-001": 0.333268,
+          "w-002": 0.332584
+        },
+        "max_to_mean": 1.0024440000000001
+      },
+      "CountsFour": {
+        "shares": {
+          "w-000": 0.250748,
+          "w-001": 0.25045,
+          "w-002": 0.249264,
+          "w-003": 0.249538
+        },
+        "max_to_mean": 1.002992
+      },
+      "CountsAfterRemove": {
+        "shares": {
+          "w-000": 0.334192,
+          "w-002": 0.332452,
+          "w-003": 0.333356
+        },
+        "max_to_mean": 1.0025760000000001
+      }
+    },
+    "cpu": {
+      "4_lookup": {
+        "ns_op": {
+          "min": 310.4,
+          "median": 314.05,
+          "max": 328.1
+        },
+        "bytes_op": {
+          "min": 192,
+          "median": 192.0,
+          "max": 192
+        },
+        "allocs_op": {
+          "min": 4,
+          "median": 4.0,
+          "max": 4
+        }
+      },
+      "64_lookup": {
+        "ns_op": {
+          "min": 4497.0,
+          "median": 4656.0,
+          "max": 4964.0
+        },
+        "bytes_op": {
+          "min": 3072,
+          "median": 3072.0,
+          "max": 3072
+        },
+        "allocs_op": {
+          "min": 64,
+          "median": 64.0,
+          "max": 64
+        }
+      }
+    }
+  },
+  "modulo": {
+    "objects": 500000,
+    "remap": {
+      "AddedRemap": {
+        "min": 0.74851,
+        "median": 0.75059,
+        "max": 0.75295,
+        "pooled": 0.750666
+      },
+      "AddedBetweenOld": {
+        "min": 0.49591,
+        "median": 0.50013,
+        "max": 0.50486,
+        "pooled": 0.500508
+      },
+      "RemovedRemap": {
+        "min": 0.74799,
+        "median": 0.75113,
+        "max": 0.75135,
+        "pooled": 0.750328
+      },
+      "RemovedBetweenSurvivors": {
+        "min": 0.49953,
+        "median": 0.50059,
+        "max": 0.50207,
+        "pooled": 0.500624
+      },
+      "ReorderedRemap": {
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0,
+        "pooled": 0.0
+      }
+    },
+    "distribution": {
+      "CountsBeforeAdd": {
+        "shares": {
+          "w-000": 0.33371,
+          "w-001": 0.333282,
+          "w-002": 0.333008
+        },
+        "max_to_mean": 1.00113
+      },
+      "CountsFour": {
+        "shares": {
+          "w-000": 0.250434,
+          "w-001": 0.249704,
+          "w-002": 0.249704,
+          "w-003": 0.250158
+        },
+        "max_to_mean": 1.001736
+      },
+      "CountsAfterRemove": {
+        "shares": {
+          "w-000": 0.33371,
+          "w-002": 0.333282,
+          "w-003": 0.333008
+        },
+        "max_to_mean": 1.00113
+      }
+    },
+    "cpu": {
+      "4_lookup": {
+        "ns_op": {
+          "min": 51.61,
+          "median": 55.265,
+          "max": 56.33
+        },
+        "bytes_op": {
+          "min": 0,
+          "median": 0.0,
+          "max": 0
+        },
+        "allocs_op": {
+          "min": 0,
+          "median": 0.0,
+          "max": 0
+        }
+      },
+      "4_build": {
+        "ns_op": {
+          "min": 65.89,
+          "median": 66.805,
+          "max": 68.53
+        },
+        "bytes_op": {
+          "min": 96,
+          "median": 96.0,
+          "max": 96
+        },
+        "allocs_op": {
+          "min": 2,
+          "median": 2.0,
+          "max": 2
+        }
+      },
+      "64_lookup": {
+        "ns_op": {
+          "min": 52.97,
+          "median": 54.865,
+          "max": 56.96
+        },
+        "bytes_op": {
+          "min": 0,
+          "median": 0.0,
+          "max": 0
+        },
+        "allocs_op": {
+          "min": 0,
+          "median": 0.0,
+          "max": 0
+        }
+      },
+      "64_build": {
+        "ns_op": {
+          "min": 771.4,
+          "median": 785.75,
+          "max": 862.3
+        },
+        "bytes_op": {
+          "min": 1184,
+          "median": 1184.0,
+          "max": 1184
+        },
+        "allocs_op": {
+          "min": 2,
+          "median": 2.0,
+          "max": 2
+        }
+      }
+    }
+  },
+  "ring128": {
+    "objects": 500000,
+    "remap": {
+      "AddedRemap": {
+        "min": 0.23949,
+        "median": 0.2424,
+        "max": 0.2431,
+        "pooled": 0.24161
+      },
+      "AddedBetweenOld": {
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0,
+        "pooled": 0.0
+      },
+      "RemovedRemap": {
+        "min": 0.24123,
+        "median": 0.24202,
+        "max": 0.24308,
+        "pooled": 0.242072
+      },
+      "RemovedBetweenSurvivors": {
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0,
+        "pooled": 0.0
+      },
+      "ReorderedRemap": {
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0,
+        "pooled": 0.0
+      }
+    },
+    "distribution": {
+      "CountsBeforeAdd": {
+        "shares": {
+          "w-000": 0.352554,
+          "w-001": 0.321984,
+          "w-002": 0.325462
+        },
+        "max_to_mean": 1.057662
+      },
+      "CountsFour": {
+        "shares": {
+          "w-000": 0.275446,
+          "w-001": 0.242072,
+          "w-002": 0.240872,
+          "w-003": 0.24161
+        },
+        "max_to_mean": 1.101784
+      },
+      "CountsAfterRemove": {
+        "shares": {
+          "w-000": 0.35864,
+          "w-002": 0.310434,
+          "w-003": 0.330926
+        },
+        "max_to_mean": 1.07592
+      }
+    },
+    "cpu": {
+      "4_lookup": {
+        "ns_op": {
+          "min": 84.56,
+          "median": 88.81,
+          "max": 92.12
+        },
+        "bytes_op": {
+          "min": 0,
+          "median": 0.0,
+          "max": 0
+        },
+        "allocs_op": {
+          "min": 0,
+          "median": 0.0,
+          "max": 0
+        }
+      },
+      "4_build": {
+        "ns_op": {
+          "min": 71861.0,
+          "median": 74084.5,
+          "max": 78136.0
+        },
+        "bytes_op": {
+          "min": 26024,
+          "median": 26024.0,
+          "max": 26024
+        },
+        "allocs_op": {
+          "min": 1028,
+          "median": 1028.0,
+          "max": 1028
+        }
+      },
+      "64_lookup": {
+        "ns_op": {
+          "min": 105.5,
+          "median": 110.75,
+          "max": 118.5
+        },
+        "bytes_op": {
+          "min": 0,
+          "median": 0.0,
+          "max": 0
+        },
+        "allocs_op": {
+          "min": 0,
+          "median": 0.0,
+          "max": 0
+        }
+      },
+      "64_build": {
+        "ns_op": {
+          "min": 1547626.0,
+          "median": 1592700.5,
+          "max": 1695522.0
+        },
+        "bytes_op": {
+          "min": 394472,
+          "median": 394472.0,
+          "max": 394472
+        },
+        "allocs_op": {
+          "min": 16388,
+          "median": 16388.0,
+          "max": 16388
+        }
+      }
+    }
+  }
+}
