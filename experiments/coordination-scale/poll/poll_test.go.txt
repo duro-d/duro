@@ -1,0 +1,269 @@
+package controller
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	pb "github.com/duro-d/duro/api/gen/go/duro/v1"
+	"github.com/duro-d/duro/routing/internal/placement"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
+)
+
+type pollNode struct {
+	delay           time.Duration
+	age             uint64
+	busy            float64
+	ready, capacity bool
+}
+
+type pollRPC struct {
+	ID, Status     string
+	StartUS, EndUS int64
+}
+
+type pollDirectory struct {
+	ids        []string
+	nodes      map[string]pollNode
+	epoch      time.Time
+	mu         sync.Mutex
+	calls      []pollRPC
+	live, peak int
+	membership atomic.Int32
+}
+
+func (d *pollDirectory) Workers(ctx context.Context) ([]string, error) {
+	d.membership.Add(1)
+	return d.ids, ctx.Err()
+}
+func (d *pollDirectory) Worker(ctx context.Context, id string) (pb.WorkerServiceClient, error) {
+	return pollPeer{d: d}, ctx.Err()
+}
+
+type pollPeer struct {
+	pb.WorkerServiceClient
+	d *pollDirectory
+}
+
+func (p pollPeer) PollWorker(ctx context.Context, r *pb.PollWorkerRequest, _ ...grpc.CallOption) (*pb.PollWorkerResponse, error) {
+	d := p.d
+	n := d.nodes[r.WorkerId]
+	started := time.Since(d.epoch).Microseconds()
+	d.mu.Lock()
+	d.live++
+	d.peak = max(d.peak, d.live)
+	d.mu.Unlock()
+	var err error
+	select {
+	case <-time.After(n.delay):
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	d.mu.Lock()
+	d.live--
+	d.calls = append(d.calls, pollRPC{r.WorkerId, pollStatus(err), started, time.Since(d.epoch).Microseconds()})
+	d.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return &pb.PollWorkerResponse{WorkerId: r.WorkerId, Ready: n.ready, HasCapacityForNewAssignments: n.capacity,
+		Load: &pb.WorkerLoadSample{WindowMs: 1000, QueueLimit: 100, BusyFraction: n.busy, AgeMs: n.age}}, nil
+}
+
+func pollStatus(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "DeadlineExceeded"
+	}
+	return status.Code(err).String()
+}
+
+type pollStore struct {
+	pb.PlacementServiceClient
+	lookups, reserves atomic.Int32
+}
+
+func (s *pollStore) LookupOperation(ctx context.Context, _ *pb.LookupOperationRequest, _ ...grpc.CallOption) (*pb.LookupOperationResponse, error) {
+	s.lookups.Add(1)
+	return &pb.LookupOperationResponse{Observation: &pb.LookupOperationResponse_Absent{Absent: &emptypb.Empty{}}}, ctx.Err()
+}
+func (s *pollStore) ReserveCreate(ctx context.Context, r *pb.ReserveCreateRequest, _ ...grpc.CallOption) (*pb.ReserveCreateResponse, error) {
+	s.reserves.Add(1)
+	reservation := &pb.CreateReservation{Operation: r.Operation, ReservationToken: r.ReservationToken,
+		Lease: &pb.OwnerLease{Owner: &pb.Owner{WorkerId: r.TargetWorkerId, ObjectId: r.Operation.ObjectId, Epoch: 1}}}
+	return &pb.ReserveCreateResponse{Outcome: &pb.ReserveCreateResponse_Reservation{Reservation: reservation}}, ctx.Err()
+}
+
+type pollOp struct {
+	Object, Status, Target string
+	StartUS, EndUS         int64
+}
+type pollPhase struct {
+	Clock, Profile, Phase                                       string
+	Nodes, BaseMS, Repeat                                       int
+	ElapsedUS                                                   int64
+	Directory, Lookups, Reserves, Peak, Eligible, FreshEligible int
+	Fallbacks                                                   uint64
+	Ops                                                         []pollOp
+	RPCs                                                        []pollRPC
+}
+
+type pollRig struct {
+	c                 *Controller
+	d                 *pollDirectory
+	s                 *pollStore
+	clock, profile    string
+	n, baseMS, repeat int
+}
+
+func newPollRig(t *testing.T, clock, profile string, n, baseMS, repeat int) *pollRig {
+	d := &pollDirectory{nodes: map[string]pollNode{}}
+	for i := 0; i < n; i++ {
+		id := fmt.Sprintf("w%03d", i)
+		p := pollNode{delay: time.Duration(baseMS) * time.Millisecond, ready: true, capacity: true, busy: 0.5}
+		switch profile {
+		case "mixed":
+			switch i {
+			case 2, 12, 30:
+				p.delay = 1500 * time.Millisecond
+			case 1, 3:
+				p.age = 3001
+			case 0:
+				p.ready = false
+			case 5:
+				p.capacity = false
+			case 19:
+				p.busy = 0
+			}
+		case "aged":
+			p.age = 2990
+		case "no-eligible":
+			p.capacity = false
+		}
+		d.ids = append(d.ids, id)
+		d.nodes[id] = p
+	}
+	s := new(pollStore)
+	c := New(s, d, placement.Load)
+	leaderCtx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	c.leader = &session{ctx: leaderCtx, cancel: cancel, term: 1}
+	return &pollRig{c: c, d: d, s: s, clock: clock, profile: profile, n: n, baseMS: baseMS, repeat: repeat}
+}
+
+// The first caller owns the initial poll gate in model-clock concurrent phases.
+// Subsequent callers enter while its RPCs are asleep.
+func (r *pollRig) measure(t *testing.T, label string, deadlines ...time.Duration) {
+	t.Helper()
+	c, d, s := r.c, r.d, r.s
+	d.calls = nil
+	d.peak = 0
+	d.epoch = time.Now()
+	beforeDirectory := d.membership.Load()
+	beforeLookup, beforeReserve := s.lookups.Load(), s.reserves.Load()
+	beforeFallback, _ := c.Counts()
+	ops := make([]pollOp, len(deadlines))
+	var wg sync.WaitGroup
+	for i, limit := range deadlines {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx := t.Context()
+			if limit > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, limit)
+				defer cancel()
+			}
+			object := fmt.Sprintf("%s-%02d", label, i)
+			start := time.Since(d.epoch).Microseconds()
+			result, err := c.Create(ctx, &pb.CreateOperation{ObjectId: object, RequestId: object})
+			target := result.GetReservation().GetLease().GetOwner().GetWorkerId()
+			ops[i] = pollOp{object, pollStatus(err), target, start, time.Since(d.epoch).Microseconds()}
+		}()
+		if i == 0 && len(deadlines) > 1 && r.clock == "model" {
+			synctest.Wait()
+		}
+	}
+	wg.Wait()
+	report := pollPhase{Clock: r.clock, Profile: r.profile, Phase: label, Nodes: r.n, BaseMS: r.baseMS, Repeat: r.repeat,
+		ElapsedUS: time.Since(d.epoch).Microseconds(), Directory: int(d.membership.Load() - beforeDirectory),
+		Lookups: int(s.lookups.Load() - beforeLookup), Reserves: int(s.reserves.Load() - beforeReserve), Peak: d.peak, Ops: ops, RPCs: d.calls}
+	for _, obs := range c.polls {
+		w := obs.window.Worker
+		if w.Ready && w.FreeCapacity > 0 {
+			report.Eligible++
+			if !w.Sample.At.IsZero() && time.Since(w.Sample.At) <= 3*time.Second {
+				report.FreshEligible++
+			}
+		}
+	}
+	fallbacks, _ := c.Counts()
+	report.Fallbacks = fallbacks - beforeFallback
+	encoded, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("POLL_DATA %s", encoded)
+}
+
+func TestPollScale(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, n := range []int{1, 4, 8, 9, 16, 32, 64, 100} {
+			for _, ms := range []int{1, 10, 50} {
+				r := newPollRig(t, "model", "uniform", n, ms, 1)
+				r.measure(t, "cold", 0)
+				r.measure(t, "warm", 0)
+				time.Sleep(950 * time.Millisecond)
+				r.measure(t, "due", 0)
+			}
+		}
+		r := newPollRig(t, "model", "boundary", 8, 10, 1)
+		r.measure(t, "cold", 0)
+		time.Sleep(939 * time.Millisecond)
+		r.measure(t, "age949", 0)
+		time.Sleep(time.Millisecond)
+		r.measure(t, "age950", 0)
+		r = newPollRig(t, "model", "mixed", 32, 10, 1)
+		r.measure(t, "cold", 0)
+		r.measure(t, "immediate", 0)
+		r = newPollRig(t, "model", "aged", 16, 50, 1)
+		r.measure(t, "cold", 0)
+		r.measure(t, "warm", 0)
+		newPollRig(t, "model", "no-eligible", 16, 10, 1).measure(t, "cold", 0)
+		newPollRig(t, "model", "aging-in-flight", 64, 500, 1).measure(t, "cold", 0)
+		r = newPollRig(t, "model", "burst", 32, 50, 1)
+		r.measure(t, "shared", make([]time.Duration, 16)...)
+		r.measure(t, "hot", make([]time.Duration, 16)...)
+		r = newPollRig(t, "model", "repeated-sweeps", 100, 80, 1)
+		r.measure(t, "shared", 0, 0, 0, 0)
+		r = newPollRig(t, "model", "waiter-deadline", 32, 50, 1)
+		r.measure(t, "shared", 0, 75*time.Millisecond, 0)
+		r = newPollRig(t, "model", "caller-deadline", 32, 50, 1)
+		r.measure(t, "aborted", 75*time.Millisecond)
+		r.measure(t, "retry", 0)
+		newPollRig(t, "model", "create-budget", 100, 900, 1).measure(t, "internal", 0)
+	})
+	for trial := 1; trial <= 3; trial++ {
+		for _, tc := range []struct{ n, ms int }{{16, 10}, {100, 50}, {100, 80}} {
+			r := newPollRig(t, "wall", "uniform", tc.n, tc.ms, trial)
+			r.measure(t, "cold", 0)
+			r.measure(t, "immediate", 0)
+		}
+	}
+}
+
+func TestPollScaleCapacity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, delay := range []int{50, 80} {
+			r := newPollRig(t, "model", "paired-capacity", 100, delay, 1)
+			r.measure(t, "shared", 0, 0, 0, 0)
+		}
+	})
+}

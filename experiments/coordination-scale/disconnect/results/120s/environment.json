@@ -1,0 +1,29 @@
+{
+  "start": "2026-12-02T13:55:46.924425+00:00",
+  "git": "baa160191bc2dafde0b1d148db1c86a913eec05a",
+  "go": "go version go1.27.1 darwin/arm64",
+  "docker_server": "29.8.2",
+  "etcd": "quay.io/coreos/etcd:v3.6.5@sha256:3397341272b9e0a6f44d7e3fc7c321c6efe6cbe82ce866b9b01d0c704bfc5bf3",
+  "python": "3.12.10",
+  "os": "macOS-27.2.1-arm64-arm-64bit",
+  "argv": [
+    "--lease-seconds",
+    "120",
+    "--out",
+    "OUTPUT"
+  ],
+  "seed": null,
+  "inputs": "fixed quota, per-phase monotonic IDs, unique resources per trial",
+  "windows_s": [
+    2,
+    14,
+    2.5,
+    2
+  ],
+  "budget_ms": 450,
+  "http_timeout_s": 1.5,
+  "poll_delay_s": 0.25,
+  "policy": "hrw",
+  "assignment_ttl_s": 120,
+  "session_ttl_s": 6
+}
