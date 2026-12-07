@@ -202,6 +202,36 @@ def audit(start, end, summary, before, after):
                 invoke_responses={k: a.get(k, 0) - b.get(k, 0) for k in sorted(a.keys() | b.keys())})
 
 
+def audit_status(stage, result, summary):
+    if not result["stable_placement"]:
+        return "failed"
+    mismatches = result["mismatches"]
+    if not mismatches:
+        return "matched"
+    if stage != "warmup" or any(obj["extra_applied"] <= 0 for obj in mismatches.values()):
+        return "failed"
+
+    gateway = result["invoke_responses"]
+    failures = result["client_error_kinds"] or {}
+    extra = result["applied"] - result["acknowledged"]
+    missing_ok = gateway.get("OK", 0) - result["acknowledged"]
+    gateway_budget = missing_ok + gateway.get("UNAVAILABLE", 0)
+    client_budget = summary["sent"] - result["acknowledged"]
+    result["warmup_uncertainty"] = dict(extra_applied=extra, client_unacknowledged=client_budget,
+                                        gateway_ok_unconfirmed=missing_ok, gateway_budget=gateway_budget)
+    if set(gateway) - {"OK", "UNAVAILABLE", "OVERLOADED"} or any(n < 0 for n in gateway.values()):
+        return "failed"
+    if set(failures) - {"http_503", "transport", "timeout", "response_read"}:
+        return "failed"
+    if (sum(failures.values()) != client_budget or sum(gateway.values()) > summary["sent"]
+            or failures.get("http_503", 0) > gateway.get("UNAVAILABLE", 0) + gateway.get("OVERLOADED", 0)
+            or not 0 <= missing_ok <= client_budget - failures.get("http_503", 0)):
+        return "failed"
+    if 0 < extra <= min(client_budget, gateway_budget):
+        return "unresolved_warmup"
+    return "failed"
+
+
 def run_stage(args, dest, prefix, duration, fixture, snapshot):
     url, metrics_url, _, token, processes = fixture
     before_state = snapshot()
@@ -263,9 +293,13 @@ def run_stage(args, dest, prefix, duration, fixture, snapshot):
         (dest / "metrics-after.prom").write_text(after)
     summary = json.loads((dest / "summary.json").read_text())
     result = audit(before_state, snapshot(), summary, before, after)
+    result["audit_status"] = audit_status(prefix, result, summary)
     save(dest / "audit.json", result)
-    if not result["stable_placement"] or result["mismatches"]:
+    if result["audit_status"] == "failed":
         raise RuntimeError(f"placement or balance changed unexpectedly; see {dest / 'audit.json'}")
+    if result["audit_status"] == "unresolved_warmup":
+        print(f"Unresolved warmup debits: {result['warmup_uncertainty']['extra_applied']}; see {dest / 'audit.json'}",
+              file=sys.stderr, flush=True)
 
 
 def run(args):

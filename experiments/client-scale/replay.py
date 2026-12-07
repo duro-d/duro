@@ -95,9 +95,19 @@ def replay(cases, args):
     bins = {"256": args.bin.resolve()}
     if args.bin_limit512:
         bins["512"] = args.bin_limit512.resolve()
+    if args.bin_client_p1:
+        bins["runtime_control"] = args.bin_client_p1.resolve()
+    selected = {}
     for case in cases:
-        if case.router_limit not in bins:
-            raise ValueError(f"{case.key} requires --bin-limit512")
+        key = case.router_limit
+        if case.phase == "runtime_control":
+            if case.router_limit != "256":
+                raise ValueError(f"{case.key}: runtime_control uses the baseline router")
+            key = "runtime_control"
+        if key not in bins:
+            option = "--bin-client-p1" if key == "runtime_control" else "--bin-limit512"
+            raise ValueError(f"{case.key} requires {option}")
+        selected[case] = bins[key]
     if any(c.mode in ("open", "closed") for c in cases):
         subprocess.run(["docker", "image", "inspect", e2e.ETCD], check=True, stdout=subprocess.DEVNULL)
 
@@ -106,7 +116,7 @@ def replay(cases, args):
     with (root / "replay.jsonl").open("x") as journal:
         for case in cases:
             dest = root / case.phase / case.name
-            cmd = command(case, bins[case.router_limit], dest)
+            cmd = command(case, selected[case], dest)
             record = dict(case=case.key, router_limit=int(case.router_limit), services=case.services,
                           argv=cmd, started=time.time())
             print(f"Starting {case.key}", flush=True)
@@ -141,6 +151,7 @@ def main():
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--bin", type=Path, required=True, help="directory with router, mock and loadgen")
     parser.add_argument("--bin-limit512", type=Path, help="binaries for rows with router_limit=512")
+    parser.add_argument("--bin-client-p1", type=Path, help="client GOMAXPROCS=1 binaries for phase runtime_control")
     parser.add_argument("--out", type=Path, required=True, help="new or empty raw output directory")
     parser.add_argument("--match", default=".", help="regular expression matched against phase/name")
     args = parser.parse_args()
