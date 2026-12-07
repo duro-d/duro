@@ -57,7 +57,7 @@ def add_file(archive, raw, relative):
         return json.loads(data)
 
 
-def pack(cases, raw, output):
+def pack(cases, raw, output, unmeasured_warmups=False):
     if output.exists():
         raise FileExistsError(output)
     raw = raw.resolve(strict=True)
@@ -66,22 +66,28 @@ def pack(cases, raw, output):
             with tarfile.open(fileobj=zipped, mode="w|") as archive:
                 for case in cases:
                     base = Path(case.phase, case.name)
-                    summary = add_file(archive, raw, base / "summary.json")
+                    stage = base
+                    if unmeasured_warmups:
+                        if case.mode not in ("open", "closed") or (raw / base / "summary.json").exists():
+                            raise ValueError(f"{case.key}: expected a fixture stopped before measurement")
+                        stage = base / "warmup"
+                    summary = add_file(archive, raw, stage / "summary.json")
                     if summary["mode"] != case.mode:
                         raise ValueError(f"{case.key}: manifest mode differs from the measurement")
-                    add_file(archive, raw, base / "seconds.json")
+                    add_file(archive, raw, stage / "seconds.json")
                     if case.mode in ("open", "closed"):
-                        for name in ("config.json", *GATEWAY_FILES, "samples.jsonl.gz"):
-                            add_file(archive, raw, base / name)
+                        add_file(archive, raw, base / "config.json")
+                        for name in (*GATEWAY_FILES, "samples.jsonl.gz"):
+                            add_file(archive, raw, stage / name)
                         warmup_audit = base / "warmup" / "audit.json"
-                        if (raw / warmup_audit).exists():
+                        if not unmeasured_warmups and (raw / warmup_audit).exists():
                             add_file(archive, raw, warmup_audit)
                     count = 0 if case.services in ("direct", "0") else int(case.services)
                     if summary.get("services", 0) != count:
                         raise ValueError(f"{case.key}: manifest service layout differs from the measurement")
                     for i in range(count):
                         for name in CLIENT_FILES:
-                            add_file(archive, raw, base / "services" / f"s{i:02d}" / name)
+                            add_file(archive, raw, stage / "services" / f"s{i:02d}" / name)
         temp.flush()
         os.link(temp.name, output)
 
@@ -91,5 +97,7 @@ if __name__ == "__main__":
     parser.add_argument("raw", type=Path)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="new .tar.gz file")
+    parser.add_argument("--unmeasured-warmups", action="store_true",
+                        help="package the warmup of each aborted case from a separate manifest")
     args = parser.parse_args()
-    pack(parse_manifest(args.manifest, re.compile(".*")), args.raw, args.output)
+    pack(parse_manifest(args.manifest, re.compile(".*")), args.raw, args.output, args.unmeasured_warmups)
