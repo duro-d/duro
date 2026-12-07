@@ -64,6 +64,7 @@ def legend(fig, groups, signals):
 
 def setup(ax, ticks):
     ax.set_xscale("log")
+    ax.set_xlim(min(ticks) / 1.15, max(ticks) * 1.15)
     ax.xaxis.set_major_locator(FixedLocator(ticks))
     ax.xaxis.set_major_formatter(FuncFormatter(short))
     ax.minorticks_off()
@@ -93,7 +94,7 @@ def closed(rows, markers, dest):
         draw(top, subset, lambda r: float(r["goodput_rps"]) / 1000, markers, BLUE)
         draw(bottom, subset, lambda r: optional(r, "p99_ms"), markers, GRAY)
         draw(bottom, subset, lambda r: optional(r, "success_p99_ms"), markers, GREEN)
-        bottom.set_xlabel("Клиентов с одним запросом в работе")
+        bottom.set_xlabel("Параллельных отправителей в одном процессе")
     for ax in axes[:, 0]:
         ax.set_ylim(bottom=0)
     axes[0, 0].set_ylabel("Тысяч успехов/с")
@@ -126,7 +127,7 @@ def open_loop(rows, markers, dest):
     bottom.set_ylim(-3, 104)
     top.set_ylabel("Тысяч запросов/с")
     bottom.set_ylabel("Доля запланированных вызовов, %")
-    bottom.set_xlabel("Логических клиентов по расписанию")
+    bottom.set_xlabel("Конечных логических источников по расписанию")
     fig.text(.075, .06, "Точка — медиана прогонов, вертикальный отрезок — минимум и максимум. "
              "Ответы OVERLOADED учтены до конца обработки.", fontsize=10)
     fig.savefig(dest / "open.png", dpi=150)
@@ -148,24 +149,35 @@ def service_groups(rows, dest):
     if len(settings) > len(MARKERS):
         raise ValueError("too many service group configurations for plot markers")
     markers = dict(zip(settings, MARKERS))
-    handles = []
+    handles, statuses, stages = [], [], []
     for k in sorted({int(r["service_count"]) for r in rows}):
         color = colors[k]
-        subset = [r for r in rows if int(r["service_count"]) == k]
-        handles.append(Line2D([], [], color=color, label=f"Процессов: {k}"))
+        subset = [r for r in rows if int(r["service_count"]) == k and not r["check_errors"]]
+        failed = [r for r in rows if int(r["service_count"]) == k and r["measurement_audit_status"] == "failed"]
+        handles.append(Line2D([], [], color=color, label=f"Сервисов {k}"))
         for ax, value in ((top, lambda r: float(r["goodput_rps"]) / 1000),
                           (share, lambda r: 100 * float(r["ok_fraction_scheduled"])),
                           (latency, lambda r: optional(r, "success_p99_ms")),
                           (tcp, lambda r: optional(r, "peak_tcp_connections"))):
             draw(ax, subset, value, markers, color, xvalue=lambda r: float(r["target_rps"]), group_key=condition)
+            for r in failed:
+                ax.scatter(float(r["target_rps"]), value(r), marker="x", s=65, color=RED, zorder=5)
+        if failed:
+            statuses.append(Line2D([], [], marker="x", linestyle="none", color=RED,
+                                   label=f"Расхождение списаний при K = {k}"))
     for (stage, duration, max_lag), marker in markers.items():
-        handles.append(Line2D([], [], linestyle="none", marker=marker, markerfacecolor="white", color=GRAY,
-                              label=f"{stage} · окно {duration:g} с · допуск {max_lag:g} мс"))
-    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(.07, .90), ncol=3, frameon=False, fontsize=9)
+        name = "Матрица" if stage == "services" else "Уточнение"
+        stages.append(Line2D([], [], linestyle="none", marker=marker, markerfacecolor="white", color=GRAY,
+                             label=f"{name} · окно {duration:g} с · допуск {max_lag:g} мс"))
+    fig.legend(handles=handles + statuses, loc="upper left", bbox_to_anchor=(.07, .907),
+               ncol=4, frameon=False, fontsize=9)
+    fig.legend(handles=stages, loc="upper left", bbox_to_anchor=(.07, .874),
+               ncol=3, frameon=False, fontsize=9)
     xs = sorted({float(r["target_rps"]) for r in rows})
     top.plot(xs, [x/1000 for x in xs], "--", color=GRAY, linewidth=1)
     for ax in (top, share, latency, tcp):
-        setup(ax, xs)
+        setup(ax, (10_000, 20_000, 30_000, 40_000, 60_000, 80_000))
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x / 1000:g}".replace(".", ",")))
         ax.set_ylim(bottom=0)
     share.axhline(99, color=GRAY, linewidth=1, linestyle="--")
     share.set_ylim(-3, 105)
@@ -173,7 +185,7 @@ def service_groups(rows, dest):
     share.set_ylabel("Успехи после обработки,\n% запланированных")
     latency.set_ylabel("p99 успешных попыток, мс")
     tcp.set_ylabel("Сумма пиков TCP-соединений")
-    tcp.set_xlabel("Суммарная заданная интенсивность, запросов/с")
+    tcp.set_xlabel("Суммарная заданная интенсивность, тыс. запросов/с")
     fig.text(.075, .053, "Пунктир — заданный поток и порог 99% подтверждений. Точка — медиана, отрезок — диапазон. "
              "p99 включает успехи после окна.", fontsize=10)
     fig.text(.075, .031, "Пики TCP у процессов могут приходиться на разное время. Их сумма даёт верхнюю границу "
@@ -188,8 +200,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     with args.cases.open(encoding="utf-8", newline="") as file:
-        data = [r for r in csv.DictReader(file) if not r["check_errors"] and int(r["cap"]) == 1024]
-    baseline = [r for r in data if r["series"] in ("screen", "confirm", "closed-v2") and r["service_group"] == "False"
+        data = [r for r in csv.DictReader(file) if int(r["cap"]) == 1024]
+    baseline = [r for r in data if not r["check_errors"] and r["series"] in ("screen", "confirm", "closed-v2") and r["service_group"] == "False"
                 and float(r["max_lag_ms"]) == 20]
     args.out.mkdir(parents=True, exist_ok=True)
     for mode, render in (("closed", closed), ("open", open_loop)):
@@ -201,7 +213,8 @@ def main():
         if len(keys) > len(MARKERS):
             parser.error("too many series for the available plot markers")
         render(rows, dict(zip(keys, MARKERS)), args.out)
-    services = [r for r in data if r["service_group"] == "True" and r["mode"] == "open" and
+    services = [r for r in data if (not r["check_errors"] or r["measurement_audit_status"] == "failed") and
+                r["service_group"] == "True" and r["mode"] == "open" and
                 r["profile"] == "spread" and int(r["objects"]) == 32 and int(r["clients"]) == 1_000_000 and
                 int(r["service_count"]) in (1, 4, 16) and r["series"] in ("services", "service_detail")]
     if services:

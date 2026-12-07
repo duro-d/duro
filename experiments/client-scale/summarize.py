@@ -115,9 +115,11 @@ def audit_case(folder, summary, row, check):
         check(sum(responses.values()) == row["sent"] and responses.get("OK", 0) == row["ok"],
               "gateway counters differ from confirmed client outcomes")
     row["applied"] = applied
+    row["measurement_extra_applied"] = applied - row["ok"]
     row["balance_mismatches"] = len(mismatches)
     row["gateway_responses"] = compact(audit["invoke_responses"])
     row["worker_acknowledged"] = compact(audit["worker_acknowledged"])
+    return audit.get("audit_status")
 
 
 def process_usage(folder, row):
@@ -329,6 +331,7 @@ def case(folder, raw):
     row["unknown_fraction_sent"] = None
     row["passes_plan"] = None
     row["applied"] = row["balance_mismatches"] = None
+    row["measurement_extra_applied"] = row["measurement_audit_status"] = None
     row["gateway_responses"] = row["worker_acknowledged"] = None
     row["router_cpu_cores"] = row["mock_cpu_cores"] = row["loadgen_cpu_cores"] = None
     if mode != "null":
@@ -346,7 +349,11 @@ def case(folder, raw):
               and row["service_count"] == config.get("services", 1), "fixture and load generator service counts differ")
         for field in ("mode", "clients", "profile", "objects", "cap", "seed"):
             check(config[field] == row[field], f"fixture and client configuration differ for {field}")
-        audit_case(folder, summary, row, check)
+        previous = len(failures)
+        recorded = audit_case(folder, summary, row, check)
+        measured_status = "matched" if len(failures) == previous else "failed"
+        check(recorded is None or recorded == measured_status, "recorded measurement audit status differs")
+        row["measurement_audit_status"] = "matched" if len(failures) == previous else "failed"
         process_usage(folder, row)
 
     warnings = []
@@ -377,6 +384,9 @@ def groups(rows):
         valid = [row for row in cases if not row["check_errors"]]
         group = dict(zip(CONFIG, key))
         group.update(runs=len(cases), valid_runs=len(valid))
+        failed = sorted(row["case"] for row in cases if row["measurement_audit_status"] == "failed")
+        group["measurement_failed_runs"] = len(failed)
+        group["measurement_failed_cases"] = "|".join(failed)
         group["unresolved_warmup_runs"] = sum(row["warmup_audit_status"] == "unresolved_warmup" for row in cases)
         decisions = [row["passes_plan"] for row in valid if row["passes_plan"] is not None]
         group["passes_plan_runs"] = sum(decisions) if decisions else None

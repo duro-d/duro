@@ -42,7 +42,11 @@ python3 "$lab/test_service_layout.py" --bin "$build/base/loadgen"
 evidence=$(mktemp -d)
 tar -xzf "$lab/evidence.tar.gz" -C "$evidence"
 python3 "$lab/summarize.py" "$evidence" --manifest "$lab/manifest.tsv" --out "$build/recount"
+# В опубликованном наборе предыдущая команда должна вернуть 1 и сохранить оба CSV.
+python3 "$lab/compare_expected.py" "$evidence" --cases "$build/recount/cases.csv" --expected "$lab/measured-exceptions.csv"
 python3 "$lab/plot.py" "$build/recount/cases.csv" --out "$build/figures"
 ```
+
+Строгий аудит проверяет равенство изменений остатков и подтверждений клиента. В опубликованной выборке это условие нарушено. Отдельная команда compare_expected.py проверяет точное совпадение множества известных исключений с декларацией и сверяет их с исходными данными. Она не устанавливает исход отдельных команд с ошибкой. Попытки, прерванные на прогреве до основного окна, вынесены в exceptions.tsv и warmup-exceptions.tar.gz.
 
 Для графиков использована Matplotlib 3.10.8. Полные первичные журналы с диагностикой и отдельные попытки, остановленные на прогреве, сохранены в журнале проекта рядом с репозиторием. Контроль с GOMAXPROCS=1 выполнен только для клиента: при запуске исходный бинарник генератора получает новое значение переменной, хеши router и mock остаются прежними.

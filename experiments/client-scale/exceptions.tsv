@@ -1,0 +1,5 @@
+phase mode profile clients duration period seed cap max_lag warmup name router_limit services
+exceptions open spread 1000000 15s 33.333333333s 1301 1024 20ms 1s svc1-r30k-1301-warmup-1796678866 256 1
+exceptions open spread 1000000 15s 33.333333333s 421 1024 20ms 1s svc1-r30k-421-initial 256 1
+exceptions open spread 1000000 15s 50s 1301 1024 20ms 1s svc16-r20k-1301-warmup-1796678890 256 16
+exceptions open spread 1000000 15s 33.333333333s 731 1024 20ms 1s svc4-r30k-731-warmup-1796678803 256 4
