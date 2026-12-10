@@ -1,0 +1,126 @@
+{
+  "changed_hrw_targets": {
+    "1_to_2": 50027,
+    "2_to_3": 33521,
+    "3_to_4": 24821
+  },
+  "fallback_counts_nonzero": {
+    "load_stale": 100000
+  },
+  "first_placement_counts": {
+    "hrw1": {
+      "w1": 100000
+    },
+    "hrw2": {
+      "w1": 49973,
+      "w2": 50027
+    },
+    "hrw3": {
+      "w1": 33288,
+      "w2": 33191,
+      "w3": 33521
+    },
+    "hrw4": {
+      "w1": 25013,
+      "w2": 25071,
+      "w3": 25095,
+      "w4": 24821
+    },
+    "hrw_grad": {
+      "w1": 25013,
+      "w2": 25071,
+      "w3": 25095,
+      "w4": 24821
+    },
+    "hrw_only_w4": {
+      "w1": 25013,
+      "w2": 25071,
+      "w3": 25095,
+      "w4": 24821
+    },
+    "hrw_stale": {
+      "w1": 25013,
+      "w2": 25071,
+      "w3": 25095,
+      "w4": 24821
+    },
+    "load1": {
+      "w1": 100000
+    },
+    "load2": {
+      "w1": 49973,
+      "w2": 50027
+    },
+    "load3": {
+      "w1": 33288,
+      "w2": 33191,
+      "w3": 33521
+    },
+    "load4": {
+      "w1": 25013,
+      "w2": 25071,
+      "w3": 25095,
+      "w4": 24821
+    },
+    "load_grad": {
+      "w1": 100000
+    },
+    "load_only_w4": {
+      "w4": 100000
+    },
+    "load_stale": {
+      "w1": 25013,
+      "w2": 25071,
+      "w3": 25095,
+      "w4": 24821
+    }
+  },
+  "load_move_probes": {
+    "cooldown_59s": 32,
+    "cooldown_60s": 32,
+    "in_flight": 32,
+    "stale_oldest": 32,
+    "steady": 32,
+    "two_windows": 32
+  },
+  "load_move_proposals": {
+    "cooldown_59s": 0,
+    "cooldown_60s": 12,
+    "in_flight": 0,
+    "stale_oldest": 0,
+    "steady": 12,
+    "two_windows": 0
+  },
+  "plan_join_proposed_w4": 24821,
+  "seed_pcg": [
+    20261202,
+    19
+  ],
+  "traffic_weights_at_fixed_equal_snapshot_4_workers": {
+    "first_hot": {
+      "w1": 10042,
+      "w2": 9926,
+      "w3": 10155,
+      "w4": 9877
+    },
+    "second_hot": {
+      "w1": 10117,
+      "w2": 9851,
+      "w3": 10305,
+      "w4": 9727
+    },
+    "single_hot": {
+      "w1": 2602,
+      "w2": 2501,
+      "w3": 42440,
+      "w4": 2452
+    },
+    "uniform": {
+      "w1": 2602,
+      "w2": 2501,
+      "w3": 2445,
+      "w4": 2452
+    }
+  },
+  "unique_ids": 100000
+}

@@ -1,0 +1,570 @@
+{
+  "image": "hashicorp/consul:1.22.0@sha256:117f1fdd7cd6d84069fa0f69a0c0804b5b3bf9a30450d2143d5817b78ce757b6",
+  "docker_server": "29.8.2",
+  "python": "3.12.10",
+  "network": "none",
+  "command": [
+    "agent",
+    "-dev",
+    "-node=probe",
+    "-bind=127.0.0.1",
+    "-client=127.0.0.1"
+  ],
+  "consul": "Consul v1.22.0\nRevision 7926532a\nBuild Date 2025-10-27T07:52:41Z\nProtocol 2 spoken by default, understands 2 to 3 (agent will automatically use protocol >2 when speaking to compatible agents)",
+  "events": [
+    {
+      "step": "leader available",
+      "elapsed_s": 0.132,
+      "status": 200,
+      "path": "/v1/status/leader",
+      "body": null,
+      "response": "\"127.0.0.1:8300\""
+    },
+    {
+      "step": "a",
+      "elapsed_s": 0.171,
+      "status": 200,
+      "path": "/v1/session/create",
+      "body": {
+        "Name": "a",
+        "TTL": "60s",
+        "Behavior": "release",
+        "LockDelay": "0s",
+        "Checks": []
+      },
+      "response": "{\n    \"ID\": \"session-a\"\n}"
+    },
+    {
+      "step": "b",
+      "elapsed_s": 0.213,
+      "status": 200,
+      "path": "/v1/session/create",
+      "body": {
+        "Name": "b",
+        "TTL": "60s",
+        "Behavior": "release",
+        "LockDelay": "0s",
+        "Checks": []
+      },
+      "response": "{\n    \"ID\": \"session-b\"\n}"
+    },
+    {
+      "step": "a acquires",
+      "elapsed_s": 0.256,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?acquire=session-a",
+      "body": "a",
+      "response": "true"
+    },
+    {
+      "step": "a owns",
+      "elapsed_s": 0.299,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/leader\",\n        \"Flags\": 0,\n        \"Value\": \"YQ==\",\n        \"Session\": \"session-a\",\n        \"CreateIndex\": 18,\n        \"ModifyIndex\": 18\n    }\n]"
+    },
+    {
+      "step": "b contends",
+      "elapsed_s": 0.339,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?acquire=session-b",
+      "body": "b",
+      "response": "false"
+    },
+    {
+      "step": "unchanged",
+      "elapsed_s": 0.38,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/leader\",\n        \"Flags\": 0,\n        \"Value\": \"YQ==\",\n        \"Session\": \"session-a\",\n        \"CreateIndex\": 18,\n        \"ModifyIndex\": 18\n    }\n]"
+    },
+    {
+      "step": "a updates value",
+      "elapsed_s": 0.416,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?acquire=session-a",
+      "body": "updated",
+      "response": "true"
+    },
+    {
+      "step": "same holding",
+      "elapsed_s": 0.453,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/leader\",\n        \"Flags\": 0,\n        \"Value\": \"dXBkYXRlZA==\",\n        \"Session\": \"session-a\",\n        \"CreateIndex\": 18,\n        \"ModifyIndex\": 20\n    }\n]"
+    },
+    {
+      "step": "a releases",
+      "elapsed_s": 0.487,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?release=session-a",
+      "body": "",
+      "response": "true"
+    },
+    {
+      "step": "vacant",
+      "elapsed_s": 0.519,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/leader\",\n        \"Flags\": 0,\n        \"Value\": null,\n        \"CreateIndex\": 18,\n        \"ModifyIndex\": 22\n    }\n]"
+    },
+    {
+      "step": "b acquires",
+      "elapsed_s": 0.558,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?acquire=session-b",
+      "body": "b",
+      "response": "true"
+    },
+    {
+      "step": "b owns",
+      "elapsed_s": 0.6,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 2,\n        \"Key\": \"probe/leader\",\n        \"Flags\": 0,\n        \"Value\": \"Yg==\",\n        \"Session\": \"session-b\",\n        \"CreateIndex\": 18,\n        \"ModifyIndex\": 24\n    }\n]"
+    },
+    {
+      "step": "destroy leader",
+      "elapsed_s": 0.64,
+      "status": 200,
+      "path": "/v1/session/destroy/session-b",
+      "body": null,
+      "response": "true"
+    },
+    {
+      "step": "automatically released",
+      "elapsed_s": 0.68,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 2,\n        \"Key\": \"probe/leader\",\n        \"Flags\": 0,\n        \"Value\": \"Yg==\",\n        \"CreateIndex\": 18,\n        \"ModifyIndex\": 25\n    }\n]"
+    },
+    {
+      "step": "a takes over",
+      "elapsed_s": 0.722,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?acquire=session-a",
+      "body": "a",
+      "response": "true"
+    },
+    {
+      "step": "new holding",
+      "elapsed_s": 0.773,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 3,\n        \"Key\": \"probe/leader\",\n        \"Flags\": 0,\n        \"Value\": \"YQ==\",\n        \"Session\": \"session-a\",\n        \"CreateIndex\": 18,\n        \"ModifyIndex\": 26\n    }\n]"
+    },
+    {
+      "step": "a releases before removal",
+      "elapsed_s": 0.817,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?release=session-a",
+      "body": "",
+      "response": "true"
+    },
+    {
+      "step": "delete lock key",
+      "elapsed_s": 0.855,
+      "status": 200,
+      "path": "/v1/kv/probe/leader",
+      "body": null,
+      "response": "true"
+    },
+    {
+      "step": "recreate lock",
+      "elapsed_s": 0.896,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?acquire=session-a",
+      "body": "a",
+      "response": "true"
+    },
+    {
+      "step": "recreated key",
+      "elapsed_s": 0.934,
+      "status": 200,
+      "path": "/v1/kv/probe/leader?consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/leader\",\n        \"Flags\": 0,\n        \"Value\": \"YQ==\",\n        \"Session\": \"session-a\",\n        \"CreateIndex\": 29,\n        \"ModifyIndex\": 29\n    }\n]"
+    },
+    {
+      "step": "explicit",
+      "elapsed_s": 0.967,
+      "status": 200,
+      "path": "/v1/session/create",
+      "body": {
+        "Name": "explicit",
+        "TTL": "10s",
+        "Behavior": "delete",
+        "LockDelay": "0s",
+        "Checks": []
+      },
+      "response": "{\n    \"ID\": \"session-explicit\"\n}"
+    },
+    {
+      "step": "register explicit",
+      "elapsed_s": 1.002,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/explicit?acquire=session-explicit",
+      "body": "worker-explicit",
+      "response": "true"
+    },
+    {
+      "step": "discover explicit",
+      "elapsed_s": 1.037,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/explicit\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGxpY2l0\",\n        \"Session\": \"session-explicit\",\n        \"CreateIndex\": 31,\n        \"ModifyIndex\": 31\n    }\n]"
+    },
+    {
+      "step": "destroy registration",
+      "elapsed_s": 1.082,
+      "status": 200,
+      "path": "/v1/session/destroy/session-explicit",
+      "body": null,
+      "response": "true"
+    },
+    {
+      "step": "check explicit",
+      "elapsed_s": 1.12,
+      "status": 404,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": ""
+    },
+    {
+      "step": "expiry",
+      "elapsed_s": 1.166,
+      "status": 200,
+      "path": "/v1/session/create",
+      "body": {
+        "Name": "expiry",
+        "TTL": "10s",
+        "Behavior": "delete",
+        "LockDelay": "0s",
+        "Checks": []
+      },
+      "response": "{\n    \"ID\": \"session-expiry\"\n}"
+    },
+    {
+      "step": "register expiry",
+      "elapsed_s": 1.204,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/expiry?acquire=session-expiry",
+      "body": "worker-expiry",
+      "response": "true"
+    },
+    {
+      "step": "discover expiry",
+      "elapsed_s": 1.244,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "renew once",
+      "elapsed_s": 1.282,
+      "status": 200,
+      "path": "/v1/session/renew/session-expiry",
+      "body": null,
+      "response": "[\n    {\n        \"ID\": \"session-expiry\",\n        \"Name\": \"expiry\",\n        \"Node\": \"probe\",\n        \"LockDelay\": 0,\n        \"Behavior\": \"delete\",\n        \"TTL\": \"10s\",\n        \"NodeChecks\": [],\n        \"ServiceChecks\": null,\n        \"CreateIndex\": 33,\n        \"ModifyIndex\": 33\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 1.325,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 1.893,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 2.501,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 3.123,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 3.721,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 4.313,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 4.887,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 5.488,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 6.049,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 6.622,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 7.184,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 7.775,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 8.354,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 8.936,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 9.525,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 10.119,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 10.709,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 11.304,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 11.896,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 12.487,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 13.077,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 13.654,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 14.218,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 14.798,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 15.352,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 15.909,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 16.461,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 17.013,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 17.588,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 18.158,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 18.725,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 19.288,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 19.864,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 20.438,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 20.993,
+      "status": 200,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": "[\n    {\n        \"LockIndex\": 1,\n        \"Key\": \"probe/workers/expiry\",\n        \"Flags\": 0,\n        \"Value\": \"d29ya2VyLWV4cGlyeQ==\",\n        \"Session\": \"session-expiry\",\n        \"CreateIndex\": 34,\n        \"ModifyIndex\": 34\n    }\n]"
+    },
+    {
+      "step": "check expiry",
+      "elapsed_s": 21.546,
+      "status": 404,
+      "path": "/v1/kv/probe/workers/?recurse&consistent",
+      "body": null,
+      "response": ""
+    }
+  ],
+  "explicit_missing_observed_s": 0.038,
+  "expiry_missing_observed_s": 20.264
+}

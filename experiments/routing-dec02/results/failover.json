@@ -1,0 +1,826 @@
+{
+  "statistics": {
+    "hrw": {
+      "runs": 10,
+      "passed": 10,
+      "election_s": {
+        "min": 4.965402,
+        "median": 5.235938,
+        "max": 5.448929
+      },
+      "owner_recovery_s": {
+        "min": 8.748,
+        "median": 8.823,
+        "max": 9.868
+      },
+      "precommit_ms": {
+        "min": 0.968,
+        "median": 1.291,
+        "max": 1.71
+      },
+      "postcommit_ms": {
+        "min": 0.959,
+        "median": 1.3585,
+        "max": 2.345
+      }
+    },
+    "load": {
+      "runs": 10,
+      "passed": 10,
+      "election_s": {
+        "min": 4.965238,
+        "median": 5.341858,
+        "max": 5.486464
+      },
+      "owner_recovery_s": {
+        "min": 8.782,
+        "median": 8.888,
+        "max": 9.856
+      },
+      "precommit_ms": {
+        "min": 0.987,
+        "median": 1.22,
+        "max": 1.484
+      },
+      "postcommit_ms": {
+        "min": 0.986,
+        "median": 1.3639999999999999,
+        "max": 1.768
+      }
+    }
+  },
+  "runs": [
+    {
+      "policy": "hrw",
+      "seed": 421,
+      "exit": 0,
+      "create_submission_order": [
+        "follower",
+        "leader"
+      ],
+      "precommit_ms": 1.678,
+      "postcommit_ms": 2.345,
+      "election_s": 5.296653,
+      "owner_recovery_s": 8.782,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "load",
+      "seed": 421,
+      "exit": 0,
+      "create_submission_order": [
+        "follower",
+        "leader"
+      ],
+      "precommit_ms": 1.151,
+      "postcommit_ms": 1.122,
+      "election_s": 5.40226,
+      "owner_recovery_s": 9.81,
+      "controllers": [
+        "router1",
+        "router0"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "OK": 2
+      }
+    },
+    {
+      "policy": "hrw",
+      "seed": 422,
+      "exit": 0,
+      "create_submission_order": [
+        "follower",
+        "leader"
+      ],
+      "precommit_ms": 1.71,
+      "postcommit_ms": 1.906,
+      "election_s": 5.148434,
+      "owner_recovery_s": 8.895,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "load",
+      "seed": 422,
+      "exit": 0,
+      "create_submission_order": [
+        "follower",
+        "leader"
+      ],
+      "precommit_ms": 0.987,
+      "postcommit_ms": 1.016,
+      "election_s": 5.486464,
+      "owner_recovery_s": 8.877,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "hrw",
+      "seed": 423,
+      "exit": 0,
+      "create_submission_order": [
+        "follower",
+        "leader"
+      ],
+      "precommit_ms": 1.449,
+      "postcommit_ms": 1.336,
+      "election_s": 5.082353,
+      "owner_recovery_s": 9.846,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "load",
+      "seed": 423,
+      "exit": 0,
+      "create_submission_order": [
+        "follower",
+        "leader"
+      ],
+      "precommit_ms": 1.484,
+      "postcommit_ms": 1.768,
+      "election_s": 4.965238,
+      "owner_recovery_s": 8.798,
+      "controllers": [
+        "router1",
+        "router0"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "OK": 2
+      }
+    },
+    {
+      "policy": "hrw",
+      "seed": 424,
+      "exit": 0,
+      "create_submission_order": [
+        "follower",
+        "leader"
+      ],
+      "precommit_ms": 1.111,
+      "postcommit_ms": 1.358,
+      "election_s": 5.260583,
+      "owner_recovery_s": 8.817,
+      "controllers": [
+        "router1",
+        "router0"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "OK": 2
+      }
+    },
+    {
+      "policy": "load",
+      "seed": 424,
+      "exit": 0,
+      "create_submission_order": [
+        "follower",
+        "leader"
+      ],
+      "precommit_ms": 1.014,
+      "postcommit_ms": 0.986,
+      "election_s": 5.377162,
+      "owner_recovery_s": 8.957,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "hrw",
+      "seed": 425,
+      "exit": 0,
+      "create_submission_order": [
+        "follower",
+        "leader"
+      ],
+      "precommit_ms": 1.061,
+      "postcommit_ms": 1.197,
+      "election_s": 4.965402,
+      "owner_recovery_s": 8.777,
+      "controllers": [
+        "router1",
+        "router0"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "OK": 2
+      }
+    },
+    {
+      "policy": "load",
+      "seed": 425,
+      "exit": 0,
+      "create_submission_order": [
+        "follower",
+        "leader"
+      ],
+      "precommit_ms": 1.463,
+      "postcommit_ms": 1.648,
+      "election_s": 5.32056,
+      "owner_recovery_s": 8.899,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "hrw",
+      "seed": 420,
+      "exit": 0,
+      "create_submission_order": [
+        "leader",
+        "follower"
+      ],
+      "precommit_ms": 1.319,
+      "postcommit_ms": 1.359,
+      "election_s": 5.441865,
+      "owner_recovery_s": 8.829,
+      "controllers": [
+        "router1",
+        "router0"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "OK": 2
+      }
+    },
+    {
+      "policy": "load",
+      "seed": 420,
+      "exit": 0,
+      "create_submission_order": [
+        "leader",
+        "follower"
+      ],
+      "precommit_ms": 1.065,
+      "postcommit_ms": 1.444,
+      "election_s": 5.124669,
+      "owner_recovery_s": 8.832,
+      "controllers": [
+        "router1",
+        "router0"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "OK": 2
+      }
+    },
+    {
+      "policy": "hrw",
+      "seed": 426,
+      "exit": 0,
+      "create_submission_order": [
+        "leader",
+        "follower"
+      ],
+      "precommit_ms": 1.222,
+      "postcommit_ms": 1.478,
+      "election_s": 5.243728,
+      "owner_recovery_s": 8.748,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "load",
+      "seed": 426,
+      "exit": 0,
+      "create_submission_order": [
+        "leader",
+        "follower"
+      ],
+      "precommit_ms": 1.198,
+      "postcommit_ms": 1.27,
+      "election_s": 5.209107,
+      "owner_recovery_s": 8.782,
+      "controllers": [
+        "router1",
+        "router0"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "OK": 2
+      }
+    },
+    {
+      "policy": "hrw",
+      "seed": 427,
+      "exit": 0,
+      "create_submission_order": [
+        "leader",
+        "follower"
+      ],
+      "precommit_ms": 1.264,
+      "postcommit_ms": 2.242,
+      "election_s": 5.448929,
+      "owner_recovery_s": 8.803,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "load",
+      "seed": 427,
+      "exit": 0,
+      "create_submission_order": [
+        "leader",
+        "follower"
+      ],
+      "precommit_ms": 1.39,
+      "postcommit_ms": 1.343,
+      "election_s": 5.191397,
+      "owner_recovery_s": 8.909,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "hrw",
+      "seed": 429,
+      "exit": 0,
+      "create_submission_order": [
+        "leader",
+        "follower"
+      ],
+      "precommit_ms": 1.318,
+      "postcommit_ms": 1.352,
+      "election_s": 5.228148,
+      "owner_recovery_s": 8.905,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "load",
+      "seed": 429,
+      "exit": 0,
+      "create_submission_order": [
+        "leader",
+        "follower"
+      ],
+      "precommit_ms": 1.331,
+      "postcommit_ms": 1.385,
+      "election_s": 5.454366,
+      "owner_recovery_s": 9.856,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "hrw",
+      "seed": 433,
+      "exit": 0,
+      "create_submission_order": [
+        "leader",
+        "follower"
+      ],
+      "precommit_ms": 0.968,
+      "postcommit_ms": 0.959,
+      "election_s": 5.121228,
+      "owner_recovery_s": 9.868,
+      "controllers": [
+        "router0",
+        "router1"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "UNAVAILABLE": 1,
+        "OK": 2
+      }
+    },
+    {
+      "policy": "load",
+      "seed": 433,
+      "exit": 0,
+      "create_submission_order": [
+        "leader",
+        "follower"
+      ],
+      "precommit_ms": 1.242,
+      "postcommit_ms": 1.419,
+      "election_s": 5.363156,
+      "owner_recovery_s": 8.835,
+      "controllers": [
+        "router1",
+        "router0"
+      ],
+      "terms": [
+        4,
+        5
+      ],
+      "owners": [
+        {
+          "worker_id": "b",
+          "epoch": 1
+        },
+        {
+          "worker_id": "a",
+          "epoch": 2
+        },
+        {
+          "worker_id": "b",
+          "epoch": 3
+        }
+      ],
+      "after_failure_responses": {
+        "OK": 2
+      }
+    }
+  ]
+}

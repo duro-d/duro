@@ -1,0 +1,250 @@
+
+[A] SET statement_timeout='15s'; SET default_transaction_isolation='read committed';
+
+[A] SHOW transaction_isolation;
+[A] -> read committed
+
+[transfer] SET statement_timeout='15s'; SET default_transaction_isolation='read committed';
+
+[transfer] SHOW transaction_isolation;
+[transfer] -> read committed
+
+[observer] SET statement_timeout='15s'; SET default_transaction_isolation='read committed';
+
+[observer] SHOW transaction_isolation;
+[observer] -> read committed
+
+[A] SELECT pg_backend_pid();
+[A] -> 130
+
+[transfer] SELECT pg_backend_pid();
+[transfer] -> 128
+
+[observer] CREATE TABLE object_state (
+  id text PRIMARY KEY, worker text NOT NULL, epoch bigint NOT NULL, remaining integer NOT NULL
+);
+CREATE TABLE receipt (
+  id text NOT NULL, request_id text NOT NULL, result integer NOT NULL, PRIMARY KEY (id, request_id)
+);
+
+**** separate_read ****
+
+[observer] TRUNCATE receipt, object_state;
+INSERT INTO object_state VALUES ('q','A',1,10);
+
+[A] BEGIN;
+
+[A] SELECT worker, epoch FROM object_state WHERE id='q';
+[A] -> A|1
+
+[transfer] BEGIN;
+
+[transfer] WITH moved AS (
+  UPDATE object_state SET worker='B', epoch=2 WHERE id='q' AND worker='A' AND epoch=1 RETURNING id
+) SELECT count(*) FROM moved;
+[transfer] -> 1
+
+[transfer] COMMIT;
+
+[A] WITH applied AS (
+  UPDATE object_state SET remaining=remaining-3 WHERE id='q'
+  RETURNING id, remaining
+), saved AS (
+  INSERT INTO receipt (id, request_id, result) SELECT id, 'r', remaining FROM applied RETURNING id
+)
+SELECT (SELECT count(*) FROM applied), (SELECT count(*) FROM saved);
+[A] -> 1|1
+
+[A] COMMIT;
+
+[observer] SELECT worker, epoch, remaining, (SELECT count(*) FROM receipt),
+       (SELECT result FROM receipt WHERE id='q' AND request_id='r')
+FROM object_state WHERE id='q';
+[observer] -> B|2|7|1|7
+
+**** conditional_after_transfer ****
+
+[observer] TRUNCATE receipt, object_state;
+INSERT INTO object_state VALUES ('q','A',1,10);
+
+[A] BEGIN;
+
+[A] SELECT worker, epoch FROM object_state WHERE id='q';
+[A] -> A|1
+
+[transfer] BEGIN;
+
+[transfer] WITH moved AS (
+  UPDATE object_state SET worker='B', epoch=2 WHERE id='q' AND worker='A' AND epoch=1 RETURNING id
+) SELECT count(*) FROM moved;
+[transfer] -> 1
+
+[transfer] COMMIT;
+
+[A] WITH applied AS (
+  UPDATE object_state SET remaining=remaining-3 WHERE id='q' AND worker='A' AND epoch=1
+  RETURNING id, remaining
+), saved AS (
+  INSERT INTO receipt (id, request_id, result) SELECT id, 'r', remaining FROM applied RETURNING id
+)
+SELECT (SELECT count(*) FROM applied), (SELECT count(*) FROM saved);
+[A] -> 0|0
+
+[A] COMMIT;
+
+[observer] SELECT worker, epoch, remaining, (SELECT count(*) FROM receipt),
+       (SELECT result FROM receipt WHERE id='q' AND request_id='r')
+FROM object_state WHERE id='q';
+[observer] -> B|2|10|0|
+
+**** transfer_holds_lock ****
+
+[observer] TRUNCATE receipt, object_state;
+INSERT INTO object_state VALUES ('q','A',1,10);
+
+[A] BEGIN;
+
+[A] SELECT worker, epoch FROM object_state WHERE id='q';
+[A] -> A|1
+
+[transfer] BEGIN;
+
+[transfer] WITH moved AS (
+  UPDATE object_state SET worker='B', epoch=2 WHERE id='q' AND worker='A' AND epoch=1 RETURNING id
+) SELECT count(*) FROM moved;
+[transfer] -> 1
+
+[A] WITH applied AS (
+  UPDATE object_state SET remaining=remaining-3 WHERE id='q' AND worker='A' AND epoch=1
+  RETURNING id, remaining
+), saved AS (
+  INSERT INTO receipt (id, request_id, result) SELECT id, 'r', remaining FROM applied RETURNING id
+)
+SELECT (SELECT count(*) FROM applied), (SELECT count(*) FROM saved);
+
+[observer] SELECT 128 = ANY(pg_blocking_pids(130));
+[observer] -> f
+
+[observer] SELECT 128 = ANY(pg_blocking_pids(130));
+[observer] -> t
+
+[transfer] COMMIT;
+[A] -> 0|0
+
+[A] COMMIT;
+
+[observer] SELECT worker, epoch, remaining, (SELECT count(*) FROM receipt),
+       (SELECT result FROM receipt WHERE id='q' AND request_id='r')
+FROM object_state WHERE id='q';
+[observer] -> B|2|10|0|
+
+**** mutation_holds_lock ****
+
+[observer] TRUNCATE receipt, object_state;
+INSERT INTO object_state VALUES ('q','A',1,10);
+
+[A] BEGIN;
+
+[A] SELECT worker, epoch FROM object_state WHERE id='q';
+[A] -> A|1
+
+[transfer] BEGIN;
+
+[A] WITH applied AS (
+  UPDATE object_state SET remaining=remaining-3 WHERE id='q' AND worker='A' AND epoch=1
+  RETURNING id, remaining
+), saved AS (
+  INSERT INTO receipt (id, request_id, result) SELECT id, 'r', remaining FROM applied RETURNING id
+)
+SELECT (SELECT count(*) FROM applied), (SELECT count(*) FROM saved);
+[A] -> 1|1
+
+[transfer] WITH moved AS (
+  UPDATE object_state SET worker='B', epoch=2 WHERE id='q' AND worker='A' AND epoch=1 RETURNING id
+) SELECT count(*) FROM moved;
+
+[observer] SELECT 130 = ANY(pg_blocking_pids(128));
+[observer] -> f
+
+[observer] SELECT 130 = ANY(pg_blocking_pids(128));
+[observer] -> t
+
+[A] COMMIT;
+[transfer] -> 1
+
+[transfer] COMMIT;
+
+[observer] SELECT worker, epoch, remaining, (SELECT count(*) FROM receipt),
+       (SELECT result FROM receipt WHERE id='q' AND request_id='r')
+FROM object_state WHERE id='q';
+[observer] -> B|2|7|1|7
+
+**** same_worker_new_epoch_without_epoch_check ****
+
+[observer] TRUNCATE receipt, object_state;
+INSERT INTO object_state VALUES ('q','A',1,10);
+
+[A] BEGIN;
+
+[A] SELECT worker, epoch FROM object_state WHERE id='q';
+[A] -> A|1
+
+[transfer] BEGIN;
+
+[transfer] WITH moved AS (
+  UPDATE object_state SET worker='A', epoch=2 WHERE id='q' AND worker='A' AND epoch=1 RETURNING id
+) SELECT count(*) FROM moved;
+[transfer] -> 1
+
+[transfer] COMMIT;
+
+[A] WITH applied AS (
+  UPDATE object_state SET remaining=remaining-3 WHERE id='q' AND worker='A'
+  RETURNING id, remaining
+), saved AS (
+  INSERT INTO receipt (id, request_id, result) SELECT id, 'r', remaining FROM applied RETURNING id
+)
+SELECT (SELECT count(*) FROM applied), (SELECT count(*) FROM saved);
+[A] -> 1|1
+
+[A] COMMIT;
+
+[observer] SELECT worker, epoch, remaining, (SELECT count(*) FROM receipt),
+       (SELECT result FROM receipt WHERE id='q' AND request_id='r')
+FROM object_state WHERE id='q';
+[observer] -> A|2|7|1|7
+
+**** same_worker_new_epoch_with_epoch_check ****
+
+[observer] TRUNCATE receipt, object_state;
+INSERT INTO object_state VALUES ('q','A',1,10);
+
+[A] BEGIN;
+
+[A] SELECT worker, epoch FROM object_state WHERE id='q';
+[A] -> A|1
+
+[transfer] BEGIN;
+
+[transfer] WITH moved AS (
+  UPDATE object_state SET worker='A', epoch=2 WHERE id='q' AND worker='A' AND epoch=1 RETURNING id
+) SELECT count(*) FROM moved;
+[transfer] -> 1
+
+[transfer] COMMIT;
+
+[A] WITH applied AS (
+  UPDATE object_state SET remaining=remaining-3 WHERE id='q' AND worker='A' AND epoch=1
+  RETURNING id, remaining
+), saved AS (
+  INSERT INTO receipt (id, request_id, result) SELECT id, 'r', remaining FROM applied RETURNING id
+)
+SELECT (SELECT count(*) FROM applied), (SELECT count(*) FROM saved);
+[A] -> 0|0
+
+[A] COMMIT;
+
+[observer] SELECT worker, epoch, remaining, (SELECT count(*) FROM receipt),
+       (SELECT result FROM receipt WHERE id='q' AND request_id='r')
+FROM object_state WHERE id='q';
+[observer] -> A|2|10|0|
