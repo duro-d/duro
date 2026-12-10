@@ -1,0 +1,7 @@
+case,stage,measurement,scheduled,sent,ok,applied,extra,objects,transport,client_503,gateway_ok,gateway_unavailable,gateway_overloaded
+exceptions/svc1-r30k-1301-warmup-1796678866,warmup,False,30001,28117,27341,27349,8,8,32,744,27341,8,750
+exceptions/svc1-r30k-421-initial,warmup,False,30001,28568,27117,27194,77,29,224,1227,27119,75,1317
+exceptions/svc16-r20k-1301-warmup-1796678890,warmup,False,20000,19838,18130,18137,7,7,18,1690,18131,6,1691
+exceptions/svc4-r30k-731-warmup-1796678803,warmup,False,30001,28897,24682,24690,8,8,45,4170,24683,7,4171
+raw/service_detail/svc4-r60k-1301,warmup,True,60000,48702,18598,18622,24,16,557,29547,18609,45,29554
+raw/service_detail/svc4-r80k-1301,warmup,True,80000,65507,18553,18559,6,6,11,46943,18553,6,46943

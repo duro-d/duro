@@ -1,0 +1,14 @@
+{"object_id": "q0", "step": "prepared", "reuse_id": true, "original": {"object_id": "q0", "request_id": "q0-first", "method": "spend", "argument": {"amount": 1}}, "retry": {"object_id": "q0", "request_id": "q0-first", "method": "spend", "argument": {"amount": 1}}}
+{"object_id": "q0", "step": "before", "expected": 1000000000, "observed": 1000000000}
+{"object_id": "q0", "step": "fault_armed", "fault": {"kind": "postcommit", "worker_id": "b", "count": 1}, "owner": {"worker_id": "b", "epoch": 1}}
+{"object_id": "q0", "step": "first_reply", "request": {"object_id": "q0", "request_id": "q0-first", "method": "spend", "argument": {"amount": 1}}, "status": 503, "response": {"code": "UNAVAILABLE", "message": "Service unavailable"}}
+{"object_id": "q0", "step": "after_unavailable", "expected": 999999999, "observed": 999999999}
+{"object_id": "q0", "step": "retry_reply", "request": {"object_id": "q0", "request_id": "q0-first", "method": "spend", "argument": {"amount": 1}}, "status": 200, "response": {"result": {"remaining": 999999999}}}
+{"object_id": "q0", "step": "after_retry", "expected": 999999999, "observed": 999999999}
+{"object_id": "q1", "step": "prepared", "reuse_id": false, "original": {"object_id": "q1", "request_id": "q1-first", "method": "spend", "argument": {"amount": 1}}, "retry": {"object_id": "q1", "request_id": "q1-second", "method": "spend", "argument": {"amount": 1}}}
+{"object_id": "q1", "step": "before", "expected": 1000000000, "observed": 1000000000}
+{"object_id": "q1", "step": "fault_armed", "fault": {"kind": "postcommit", "worker_id": "b", "count": 1}, "owner": {"worker_id": "b", "epoch": 1}}
+{"object_id": "q1", "step": "first_reply", "request": {"object_id": "q1", "request_id": "q1-first", "method": "spend", "argument": {"amount": 1}}, "status": 503, "response": {"code": "UNAVAILABLE", "message": "Service unavailable"}}
+{"object_id": "q1", "step": "after_unavailable", "expected": 999999999, "observed": 999999999}
+{"object_id": "q1", "step": "retry_reply", "request": {"object_id": "q1", "request_id": "q1-second", "method": "spend", "argument": {"amount": 1}}, "status": 200, "response": {"result": {"remaining": 999999998}}}
+{"object_id": "q1", "step": "after_retry", "expected": 999999998, "observed": 999999998}

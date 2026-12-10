@@ -1,0 +1,22 @@
+{
+  "binary_sha256": {
+    "loadgen": "8dfac362e48fe0c9768b3bbe6b0578ebe8b2fd93c37c98f5a5c4dd6540fe71a2",
+    "loadgen.native": "6f788745012217dab14366216b32b9a9318e7ed0573f3361ef1bcb068f4ca7d7",
+    "mock": "06c398dedba1c1e123fb2d7ec5c14190f31c4baae713b577c863edd82f7ae011",
+    "router": "8c76495f1072dfd58a54f240a004115a88185e0ceb963a197a4b5fed94dd4ad0"
+  },
+  "copies": {
+    "loadgen": "loadgen.native",
+    "mock": "mock",
+    "router": "router"
+  },
+  "generator_env": {
+    "GOMAXPROCS": "1"
+  },
+  "reference_binary_sha256": {
+    "loadgen": "6f788745012217dab14366216b32b9a9318e7ed0573f3361ef1bcb068f4ca7d7",
+    "mock": "06c398dedba1c1e123fb2d7ec5c14190f31c4baae713b577c863edd82f7ae011",
+    "router": "8c76495f1072dfd58a54f240a004115a88185e0ceb963a197a4b5fed94dd4ad0"
+  },
+  "wrapper": "#!/bin/sh\nexport GOMAXPROCS=1\nexec \"${0%/*}/loadgen.native\" \"$@\"\n"
+}

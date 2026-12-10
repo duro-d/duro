@@ -1,0 +1,2 @@
+case,acknowledged,applied,delta,objects,gateway_ok,gateway_unavailable,client_transport
+service_detail/svc4-r27500-421,407769,407775,6,6,407769,6,14
