@@ -1,0 +1,102 @@
+{
+  "git": "baa160191bc2dafde0b1d148db1c86a913eec05a",
+  "histories": [
+    {
+      "case": "731-stable",
+      "object": "subject",
+      "spends": 192,
+      "ordered_pairs": 17790
+    },
+    {
+      "case": "731-stable",
+      "object": "neighbor",
+      "spends": 192,
+      "ordered_pairs": 17796
+    },
+    {
+      "case": "731-move",
+      "object": "subject",
+      "spends": 192,
+      "ordered_pairs": 17791
+    },
+    {
+      "case": "731-move",
+      "object": "neighbor",
+      "spends": 192,
+      "ordered_pairs": 17795
+    },
+    {
+      "case": "1301-stable",
+      "object": "subject",
+      "spends": 192,
+      "ordered_pairs": 17795
+    },
+    {
+      "case": "1301-stable",
+      "object": "neighbor",
+      "spends": 192,
+      "ordered_pairs": 17807
+    },
+    {
+      "case": "1301-move",
+      "object": "subject",
+      "spends": 192,
+      "ordered_pairs": 17796
+    },
+    {
+      "case": "1301-move",
+      "object": "neighbor",
+      "spends": 192,
+      "ordered_pairs": 17798
+    },
+    {
+      "case": "2027-stable",
+      "object": "subject",
+      "spends": 192,
+      "ordered_pairs": 17795
+    },
+    {
+      "case": "2027-stable",
+      "object": "neighbor",
+      "spends": 192,
+      "ordered_pairs": 17800
+    },
+    {
+      "case": "2027-move",
+      "object": "subject",
+      "spends": 192,
+      "ordered_pairs": 17797
+    },
+    {
+      "case": "2027-move",
+      "object": "neighbor",
+      "spends": 192,
+      "ordered_pairs": 17808
+    }
+  ],
+  "negative_control": {
+    "case": "731-move",
+    "object": "subject",
+    "original": [
+      {
+        "id": "id-0-0",
+        "start_ns": 577791,
+        "end_ns": 3184666,
+        "remaining": 998
+      },
+      {
+        "id": "id-0-1",
+        "start_ns": 3197416,
+        "end_ns": 4780041,
+        "remaining": 995
+      }
+    ],
+    "swapped_remaining": {
+      "id-0-0": 995,
+      "id-0-1": 998
+    },
+    "receipts_and_balance": "passed",
+    "order": "rejected",
+    "witness": "id-0-0 ended at 3184666 ns with 995, id-0-1 started at 3197416 ns with 998"
+  }
+}
