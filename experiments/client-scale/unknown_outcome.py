@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import time
 
 sys.dont_write_bytecode = True
 import stand
@@ -15,9 +16,17 @@ def check_case(url, admin, token, obj, reuse_id, journal):
         print(json.dumps(dict(object_id=obj, step=step, **values)), file=journal, flush=True)
 
     def invoke(step, request, status, code=None):
+        started = time.time_ns()
         response = stand.e2e.request(url + "/v1/invoke", request, token)
-        record(step, request=request, status=response[0], response=json.loads(response[1]))
+        record(step, request=request, status=response[0], response=json.loads(response[1]),
+               started_unix_ns=started, finished_unix_ns=time.time_ns())
         return stand.e2e.expect(response, status, code)
+
+    def receipts(step, expected):
+        actual = stand.spend_receipts(admin, obj, obj + "-")
+        record(step, receipts=actual)
+        if actual != expected:
+            raise ValueError(f"{obj}: expected receipts {expected} at {step}, got {actual}")
 
     def balance(step, expected):
         reply = stand.e2e.expect(stand.e2e.request(url + "/v1/read", {"object_id": obj}, token))
@@ -37,11 +46,15 @@ def check_case(url, admin, token, obj, reuse_id, journal):
     record("fault_armed", fault=fault, owner=owner)
     invoke("first_reply", original, 503, "UNAVAILABLE")
     balance("after_unavailable", initial - 1)
+    saved = {original["request_id"]: {"remaining": initial - 1}}
+    receipts("receipts_after_unavailable", saved)
     receipt = invoke("retry_reply", retry, 200)
     expected = initial - (1 if reuse_id else 2)
-    if receipt["result"]["remaining"] != expected:
+    if receipt["result"] != {"remaining": expected}:
         raise ValueError(f"{obj}: unexpected receipt {receipt}")
     balance("after_retry", expected)
+    saved[retry["request_id"]] = receipt["result"]
+    receipts("receipts_after_retry", saved)
 
 
 def main():

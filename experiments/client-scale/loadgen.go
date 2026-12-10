@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -30,6 +31,7 @@ type config struct {
 	shards, shardIndex                int
 	startAtNS                         int64
 	seed                              uint64
+	traceRequests                     bool
 }
 
 func parse() (config, error) {
@@ -51,6 +53,7 @@ func parse() (config, error) {
 	flag.IntVar(&c.shardIndex, "shard-index", 0, "zero-based client process index")
 	flag.Int64Var(&c.startAtNS, "start-at-unix-ns", 0, "shared admission start in Unix nanoseconds (default now)")
 	flag.StringVar(&c.startFile, "start-file", "", "wait for the launcher to publish a Unix nanosecond start time")
+	flag.BoolVar(&c.traceRequests, "trace-requests", false, "save a client attempt journal after draining")
 	flag.Parse()
 	if c.startFile != "" && c.startAtNS != 0 {
 		return c, errors.New("choose start-file or start-at-unix-ns")
@@ -161,6 +164,14 @@ type run struct {
 	errs                                        map[string]int64
 	attempt, schedule, lag                      histogram
 	success, failed, windowSuccess, windowError histogram
+	attempts                                    []tracedAttempt
+}
+
+type tracedAttempt struct {
+	slot, startedNS, finishedNS int64
+	obj, status                 int
+	failure                     string
+	remaining                   *int64
 }
 
 func (r *run) bucket(t time.Time) *second {
@@ -182,13 +193,17 @@ func (r *run) object(slot uint64) int {
 	return int((z ^ (z >> 31)) % uint64(r.c.objects))
 }
 
-func (r *run) invoke(obj int, slot int64) (int, string) {
+func (c config) requestID(slot int64) string {
+	return c.prefix + "-" + strconv.FormatInt(slot, 10)
+}
+
+func (r *run) invoke(obj int, slot int64) (int, string, *int64) {
 	reqBody := struct {
 		Object   string         `json:"object_id"`
 		ID       string         `json:"request_id"`
 		Method   string         `json:"method"`
 		Argument map[string]int `json:"argument"`
-	}{"q" + strconv.Itoa(obj), r.c.prefix + "-" + strconv.FormatInt(slot, 10), "spend", map[string]int{"amount": 1}}
+	}{"q" + strconv.Itoa(obj), r.c.requestID(slot), "spend", map[string]int{"amount": 1}}
 	b, err := json.Marshal(reqBody)
 	if err != nil {
 		panic(err)
@@ -203,20 +218,20 @@ func (r *run) invoke(obj int, slot int64) (int, string) {
 	resp, err := r.client.Do(req)
 	if err != nil {
 		if os.IsTimeout(err) {
-			return 0, "timeout"
+			return 0, "timeout", nil
 		}
-		return 0, "transport"
+		return 0, "transport", nil
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 65537))
 	if err != nil {
 		if os.IsTimeout(err) {
-			return resp.StatusCode, "timeout"
+			return resp.StatusCode, "timeout", nil
 		}
-		return resp.StatusCode, "response_read"
+		return resp.StatusCode, "response_read", nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return resp.StatusCode, "http_" + strconv.Itoa(resp.StatusCode)
+		return resp.StatusCode, "http_" + strconv.Itoa(resp.StatusCode), nil
 	}
 	var reply struct {
 		Result struct {
@@ -224,9 +239,9 @@ func (r *run) invoke(obj int, slot int64) (int, string) {
 		} `json:"result"`
 	}
 	if len(body) > 65536 || json.Unmarshal(body, &reply) != nil || reply.Result.Remaining == nil || *reply.Result.Remaining < 0 {
-		return resp.StatusCode, "invalid_response"
+		return resp.StatusCode, "invalid_response", nil
 	}
-	return resp.StatusCode, ""
+	return resp.StatusCode, "", reply.Result.Remaining
 }
 
 func (r *run) attemptSlot(slot int64, client int, due time.Time) bool {
@@ -271,10 +286,14 @@ func (r *run) attemptSlot(slot int64, client int, due time.Time) bool {
 	r.mu.Unlock()
 
 	obj := r.object(uint64(slot))
-	status, failure := r.invoke(obj, slot)
+	status, failure, remaining := r.invoke(obj, slot)
 	finish := time.Now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.c.traceRequests {
+		r.attempts = append(r.attempts, tracedAttempt{slot: slot, obj: obj, startedNS: start.UnixNano(),
+			finishedNS: finish.UnixNano(), status: status, failure: failure, remaining: remaining})
+	}
 	r.inflight--
 	row = r.bucket(finish)
 	row.Completed++
@@ -482,6 +501,30 @@ func waitForStartFile(c config) (int64, error) {
 	return 0, errors.New("launcher did not publish the start time within 1min")
 }
 
+func (r *run) saveAttempts() error {
+	file, err := os.Create(filepath.Join(r.c.out, "attempts.jsonl"))
+	if err != nil {
+		return err
+	}
+	buffer := bufio.NewWriter(file)
+	encoder := json.NewEncoder(buffer)
+	for _, a := range r.attempts {
+		row := struct {
+			RequestID  string `json:"request_id"`
+			ObjectID   string `json:"object_id"`
+			StartedNS  int64  `json:"started_unix_ns"`
+			FinishedNS int64  `json:"finished_unix_ns"`
+			HTTPStatus int    `json:"http_status"`
+			Error      string `json:"error,omitempty"`
+			Remaining  *int64 `json:"remaining,omitempty"`
+		}{r.c.requestID(a.slot), "q" + strconv.Itoa(a.obj), a.startedNS, a.finishedNS, a.status, a.failure, a.remaining}
+		if err := encoder.Encode(row); err != nil {
+			return errors.Join(err, file.Close())
+		}
+	}
+	return errors.Join(buffer.Flush(), file.Close())
+}
+
 func execute(c config) error {
 	if c.mode == "echo" {
 		listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -616,6 +659,9 @@ func execute(c config) error {
 		if err = os.WriteFile(filepath.Join(c.out, name), append(b, '\n'), 0644); err != nil {
 			return err
 		}
+	}
+	if c.traceRequests {
+		return r.saveAttempts()
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	pb "github.com/duro-d/duro/api/gen/go/duro/v1"
 	"google.golang.org/grpc/codes"
@@ -119,5 +120,38 @@ func (w *World) Admin() http.Handler {
 			Epoch  uint64 `json:"epoch"`
 		}{owner.WorkerId, owner.Epoch})
 	})
+	mux.HandleFunc("GET /spend-receipts", func(rw http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("object_id")
+		prefix := r.URL.Query().Get("request_prefix")
+		if id == "" || prefix == "" {
+			http.Error(rw, "object_id and request_prefix are required", http.StatusBadRequest)
+			return
+		}
+		receipts := w.spendReceipts(id, prefix)
+		if receipts == nil {
+			http.NotFound(rw, r)
+			return
+		}
+		rw.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(rw).Encode(receipts)
+	})
 	return mux
+}
+
+func (w *World) spendReceipts(objectID, prefix string) map[string]json.RawMessage {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	o := w.objects[objectID]
+	if o == nil {
+		return nil
+	}
+	results := make(map[string]json.RawMessage)
+	for id, saved := range o.receipts {
+		if saved.op.invoke.GetMethod() != "spend" || !strings.HasPrefix(id, prefix) {
+			continue
+		}
+		// Copy the view under the lock. Stored results are immutable.
+		results[id] = saved.result.GetResult().GetUtf8()
+	}
+	return results
 }

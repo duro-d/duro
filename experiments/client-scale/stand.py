@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 import uuid
+from urllib.parse import urlencode
 
 ROUTING = Path(__file__).resolve().parents[2] / "routing"
 sys.dont_write_bytecode = True
@@ -232,8 +233,75 @@ def audit_status(stage, result, summary):
     return "failed"
 
 
+def spend_receipts(admin, obj, prefix):
+    query = urlencode(dict(object_id=obj, request_prefix=prefix))
+    return e2e.expect(e2e.request(admin + "/spend-receipts?" + query))
+
+
+def reconcile_requests(dest, admin, prefix, summary, audit):
+    files = sorted((dest / "services").glob("s*/attempts.jsonl")) if (dest / "services").is_dir() else [
+        dest / "attempts.jsonl"]
+    unjoined = {}
+    with (dest / "receipts.jsonl").open("x") as journal:
+        for obj in audit["before_remaining"]:
+            receipts = spend_receipts(admin, obj, prefix + "-")
+            for rid, receipt in receipts.items():
+                unjoined[obj, rid] = receipt
+                print(json.dumps(dict(object_id=obj, request_id=rid, result=receipt)), file=journal)
+
+    seen = set()
+    acknowledged = Counter()
+    saved = Counter()
+    outcomes = Counter()
+    errors = Counter()
+    with (dest / "request-exceptions.jsonl").open("x") as journal:
+        for file in files:
+            with file.open() as stream:
+                for line in stream:
+                    row = json.loads(line)
+                    obj, rid = row["object_id"], row["request_id"]
+                    key = (obj, rid)
+                    if key in seen or obj not in audit["before_remaining"] or not rid.startswith(prefix + "-"):
+                        raise ValueError(f"duplicate or out-of-stage attempt: {key}")
+                    seen.add(key)
+                    confirmed = row["http_status"] == 200 and not row.get("error")
+                    if confirmed:
+                        acknowledged[obj] += 1
+                    if key not in unjoined:
+                        outcomes["client_ok_without_receipt" if confirmed else "failed_without_receipt"] += 1
+                        if confirmed:
+                            errors["client_ok_without_receipt"] += 1
+                            print(json.dumps(dict(row, result=None)), file=journal)
+                        continue
+                    receipt = unjoined.pop(key)
+                    saved[obj] += 1
+                    if not confirmed:
+                        outcomes["failed_with_receipt"] += 1
+                        print(json.dumps(dict(row, result=receipt)), file=journal)
+                    elif isinstance(receipt, dict) and receipt.get("remaining") == row["remaining"]:
+                        outcomes["client_ok_with_receipt"] += 1
+                    else:
+                        errors["client_result_differs_from_receipt"] += 1
+                        print(json.dumps(dict(row, result=receipt)), file=journal)
+        for (obj, rid), receipt in unjoined.items():
+            saved[obj] += 1
+            errors["receipt_without_attempt"] += 1
+            print(json.dumps(dict(object_id=obj, request_id=rid, result=receipt)), file=journal)
+
+    if len(seen) != summary["sent"] or acknowledged != Counter(audit["object_ok"]):
+        errors["attempt_totals_differ_from_client_summary"] += 1
+    for obj, before in audit["before_remaining"].items():
+        if saved[obj] != before - audit["after_remaining"][obj]:
+            errors["receipt_count_differs_from_object_debits"] += 1
+    save(dest / "request-reconciliation.json", dict(
+        attempted=len(seen), acknowledged_by_object=acknowledged, saved_by_object=saved,
+        outcomes=outcomes, errors=errors))
+    if errors:
+        raise ValueError(f"incomplete request reconciliation; see {dest / 'request-reconciliation.json'}")
+
+
 def run_stage(args, dest, prefix, duration, fixture, snapshot):
-    url, metrics_url, _, token, processes = fixture
+    url, metrics_url, admin, token, processes = fixture
     before_state = snapshot()
     generator = args.bin / "loadgen"
     command = [generator]
@@ -244,6 +312,8 @@ def run_stage(args, dest, prefix, duration, fixture, snapshot):
                 "-mode", args.mode, "-clients", str(args.clients), "-period", args.period,
                 "-duration", duration, "-cap", str(args.cap), "-max-lag", args.max_lag,
                 "-seed", str(args.seed), "-prefix", prefix, "-out", dest]
+    if args.trace_requests and prefix == "measure":
+        command.append("-trace-requests")
     start = time.monotonic()
     with gzip.open(dest / "samples.jsonl.gz", "wt", compresslevel=1) as journal:
         def sample(stage, measured=None):
@@ -295,6 +365,8 @@ def run_stage(args, dest, prefix, duration, fixture, snapshot):
     result = audit(before_state, snapshot(), summary, before, after)
     result["audit_status"] = audit_status(prefix, result, summary)
     save(dest / "audit.json", result)
+    if args.trace_requests and prefix == "measure":
+        reconcile_requests(dest, admin, prefix, summary, result)
     if result["audit_status"] == "failed":
         raise RuntimeError(f"placement or balance changed unexpectedly; see {dest / 'audit.json'}")
     if result["audit_status"] == "unresolved_warmup":
@@ -341,6 +413,7 @@ def main():
     parser.add_argument("--warmup", default="0s")
     parser.add_argument("--max-lag", default="2ms", help="drop an open-loop slot after this dispatch delay")
     parser.add_argument("--services", type=int, help="synchronize this many independent client processes")
+    parser.add_argument("--trace-requests", action="store_true", help="reconcile measured attempts with fixture receipts")
     args = parser.parse_args()
     if min(args.clients, args.objects, args.cap) < 1:
         parser.error("--clients, --objects and --cap must be positive")

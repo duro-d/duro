@@ -65,7 +65,7 @@ def parse_manifest(path, match):
     return selected
 
 
-def command(case, binary, dest):
+def command(case, binary, dest, trace_requests=False):
     grouped = case.services not in ("0", "direct")
     flags = {"mode": case.mode, "profile": case.profile, "clients": case.clients, "objects": "32",
              "duration": case.duration, "period": case.period, "seed": case.seed, "cap": case.cap,
@@ -85,6 +85,10 @@ def command(case, binary, dest):
             flags["services"] = case.services
     for key, value in flags.items():
         cmd.extend((prefix + key, value))
+    if trace_requests:
+        if case.mode in ("null", "echo"):
+            raise ValueError(f"{case.key}: --trace-requests requires a stand")
+        cmd.append("--trace-requests")
     return cmd
 
 
@@ -116,7 +120,7 @@ def replay(cases, args):
     with (root / "replay.jsonl").open("x") as journal:
         for case in cases:
             dest = root / case.phase / case.name
-            cmd = command(case, selected[case], dest)
+            cmd = command(case, selected[case], dest, args.trace_requests)
             record = dict(case=case.key, router_limit=int(case.router_limit), services=case.services,
                           argv=cmd, started=time.time())
             print(f"Starting {case.key}", flush=True)
@@ -154,6 +158,7 @@ def main():
     parser.add_argument("--bin-client-p1", type=Path, help="client GOMAXPROCS=1 binaries for phase runtime_control")
     parser.add_argument("--out", type=Path, required=True, help="new or empty raw output directory")
     parser.add_argument("--match", default=".", help="regular expression matched against phase/name")
+    parser.add_argument("--trace-requests", action="store_true", help="reconcile measured attempts with fixture receipts")
     args = parser.parse_args()
     def terminate(signum, frame):
         raise SystemExit(128 + signum)
