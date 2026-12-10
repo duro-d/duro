@@ -1,0 +1,4 @@
+run,old,term_old,term_new,last_peer_zero_start_s,first_peer_leader_end_s,first_peer_create_after_election_s,last_old_create_before_reconnect_s,link_down_s,old_create_after_reconnect_s,old_candidacy_seen_after_reconnect_s
+fault-1,1,3,4,6.009,6.117,6.687,5.72,14.759,0.019,2.601
+fault-2,0,3,4,5.904,6.018,6.689,5.724,14.484,0.992,2.541
+fault-3,1,3,4,4.027,4.14,4.629,3.663,14.529,1.859,2.637
