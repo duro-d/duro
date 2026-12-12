@@ -1,0 +1,234 @@
+//! Test-only primary. One mutex is the serialization boundary shared by both
+//! gRPC services. There is deliberately no disk, replication or TTL on receipts.
+mod compare;
+mod execution;
+mod placement;
+mod transfers;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use prost_types::Timestamp;
+use tokio::sync::oneshot;
+use tonic::{Response, Status};
+
+use crate::{Error, Operation, Result, pb::*, status};
+
+type Rpc<T> = std::result::Result<Response<T>, Status>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Point {
+    BeforeCommit,
+    AfterCommit,
+}
+
+struct Fault {
+    point: Point,
+    pause: Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>,
+}
+
+pub struct Pause {
+    pub entered: oneshot::Receiver<()>,
+    pub resume: oneshot::Sender<()>,
+}
+
+#[derive(Clone)]
+pub struct Stand(Arc<Mutex<Database>>);
+
+impl Stand {
+    pub fn new(lease: Duration) -> Self {
+        Self(Arc::new(Mutex::new(Database {
+            ttl: lease,
+            confirmed: true,
+            resolvable: true,
+            ..Default::default()
+        })))
+    }
+
+    /// Simulate primary failover without proof of a confirmed boundary.
+    pub fn set_confirmed(&self, value: bool) {
+        self.0.lock().unwrap().confirmed = value;
+    }
+
+    /// Fail only ResolveCommit to observe the worker's per-object barrier.
+    pub fn set_resolvable(&self, value: bool) {
+        self.0.lock().unwrap().resolvable = value;
+    }
+
+    pub fn expire(&self, id: &str) {
+        let mut db = self.0.lock().unwrap();
+        if let Some(lease) = db.objects.get_mut(id).and_then(|o| o.lease.as_mut()) {
+            lease.lease_until = Some(Timestamp::from(SystemTime::UNIX_EPOCH));
+        }
+    }
+
+    pub fn fail_next(&self, id: &str, point: Point) {
+        self.0
+            .lock()
+            .unwrap()
+            .faults
+            .insert(id.to_owned(), Fault { point, pause: None });
+    }
+
+    pub fn pause_next(&self, id: &str, point: Point) -> Pause {
+        let (notify, entered) = oneshot::channel();
+        let (resume, wait) = oneshot::channel();
+        self.0.lock().unwrap().faults.insert(
+            id.to_owned(),
+            Fault {
+                point,
+                pause: Some((notify, wait)),
+            },
+        );
+        Pause { entered, resume }
+    }
+
+    fn transaction<T>(&self, f: impl FnOnce(&mut Database) -> Result<T>) -> Rpc<T> {
+        let mut db = self.0.lock().unwrap();
+        if !db.confirmed {
+            return Err(status(Error::Unavailable));
+        }
+        f(&mut db).map(Response::new).map_err(status)
+    }
+}
+
+#[derive(Default)]
+struct Database {
+    ttl: Duration,
+    confirmed: bool,
+    resolvable: bool,
+    term: u64,
+    packages: HashMap<(String, String), CodePackage>,
+    objects: BTreeMap<String, Object>,
+    tokens: HashMap<Vec<u8>, Token>,
+    transitions: HashSet<String>,
+    faults: HashMap<String, Fault>,
+}
+
+struct Token {
+    owner: Owner,
+    request_id: String,
+    abandoned: bool,
+}
+
+impl Database {
+    fn controller(&self, term: u64) -> Result<()> {
+        if term == 0 || term != self.term {
+            return Err(Error::StaleController);
+        }
+        Ok(())
+    }
+
+    fn committed(&self, id: &str) -> Result<&Object> {
+        self.objects
+            .get(id)
+            .filter(|o| o.created)
+            .ok_or(Error::NotFound)
+    }
+
+    fn package(&self, kind: &str, version: &str) -> Result<&CodePackage> {
+        self.packages
+            .get(&(kind.to_owned(), version.to_owned()))
+            .ok_or(Error::NotFound)
+    }
+}
+
+#[derive(Default)]
+struct Object {
+    code: Option<CodeRef>,
+    created: bool,
+    kv: BTreeMap<String, JsonValue>,
+    receipts: HashMap<String, (Operation, OperationResult)>,
+    epoch: u64,
+    revision: u64,
+    lease: Option<OwnerLease>,
+    reservation: Option<CreateReservation>,
+    transfer: Option<PlacementTransfer>,
+    replaces: Option<String>,
+}
+
+impl Object {
+    fn phase(&self) -> Option<TransferPhase> {
+        self.transfer.as_ref().map(PlacementTransfer::phase)
+    }
+
+    fn pending(&self) -> bool {
+        matches!(
+            self.phase(),
+            Some(TransferPhase::Draining | TransferPhase::Activating)
+        )
+    }
+
+    fn owner(&self) -> Option<&Owner> {
+        self.lease.as_ref()?.owner.as_ref()
+    }
+
+    fn live(&self) -> bool {
+        self.lease
+            .as_ref()
+            .and_then(|l| l.lease_until)
+            .and_then(|t| SystemTime::try_from(t).ok())
+            .is_some_and(|t| t > SystemTime::now())
+    }
+
+    fn grant(&mut self, id: &str, worker_id: &str, ttl: Duration) -> Result<OwnerLease> {
+        self.epoch = self.epoch.checked_add(1).ok_or(Error::Unavailable)?;
+        self.revision = 1;
+        let owner = Owner {
+            object_id: id.to_owned(),
+            worker_id: worker_id.to_owned(),
+            epoch: self.epoch,
+        };
+        let lease = OwnerLease {
+            owner: Some(owner),
+            lease_until: Some(Timestamp::from(SystemTime::now() + ttl)),
+        };
+        self.lease = Some(lease.clone());
+        Ok(lease)
+    }
+
+    fn lookup(&self, operation: &Operation) -> Result<Option<OperationResult>> {
+        let Some((original, outcome)) = self.receipts.get(operation.ids().1) else {
+            return Ok(None);
+        };
+        if !compare::same(original, operation) {
+            return Err(Error::RequestIdConflict);
+        }
+        Ok(Some(outcome.clone()))
+    }
+}
+
+impl Stand {
+    /// Serve both sides on a single endpoint, as expected by the Go gateway.
+    pub async fn serve(
+        self,
+        listener: tokio::net::TcpListener,
+        shutdown: impl Future<Output = ()>,
+    ) -> std::result::Result<(), tonic::transport::Error> {
+        use crate::FRAME;
+        use execution_state_service_server::ExecutionStateServiceServer as Execution;
+        use placement_service_server::PlacementServiceServer as Placement;
+
+        let (reporter, health) = tonic_health::server::health_reporter();
+        reporter.set_serving::<Execution<Self>>().await;
+        reporter.set_serving::<Placement<Self>>().await;
+        tonic::transport::Server::builder()
+            .add_service(health)
+            .add_service(
+                Execution::new(self.clone())
+                    .max_encoding_message_size(FRAME)
+                    .max_decoding_message_size(FRAME),
+            )
+            .add_service(
+                Placement::new(self)
+                    .max_encoding_message_size(FRAME)
+                    .max_decoding_message_size(FRAME),
+            )
+            .serve_with_incoming_shutdown(
+                tokio_stream::wrappers::TcpListenerStream::new(listener),
+                shutdown,
+            )
+            .await
+    }
+}
