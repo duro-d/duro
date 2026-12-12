@@ -1,0 +1,94 @@
+// Capture intrinsics and the local ops before evaluating the application.
+// This function is held by Rust, never installed on the global object.
+(() => {
+  "use strict";
+  const { op_duro_get: get, op_duro_write: write, op_duro_abort: abort,
+          op_duro_reject: reject } = Deno.core.ops;
+  for (const name of ["Deno", "__bootstrap", "console", "queueMicrotask",
+                      "WebAssembly", "SharedArrayBuffer", "Atomics"]) {
+    if (!Reflect.deleteProperty(globalThis, name)) throw Error("unsafe global");
+  }
+  const { parse, stringify } = JSON;
+  const { freeze, getPrototypeOf, getOwnPropertyDescriptor: descriptor } = Object;
+  const { ownKeys, apply } = Reflect;
+  const { isArray } = Array;
+  const { isFinite } = Number;
+  const plain = Object.prototype;
+  const fail = () => {
+    abort();
+    throw TypeError("expected a JSON value");
+  };
+
+  // Reject lossy conversions such as a dropped function property, a sparse
+  // array, dates, custom toJSON, non-finite numbers and accessors.
+  function check(value) {
+    if (value === null || typeof value === "boolean" || typeof value === "string") return;
+    if (typeof value === "number" && isFinite(value)) return;
+    if (typeof value !== "object" || typeof value.toJSON === "function") fail();
+    const array = isArray(value);
+    const proto = getPrototypeOf(value);
+    if (!array && proto !== plain && proto !== null) fail();
+    const keys = ownKeys(value);
+    if (array && keys.length !== value.length + 1) fail();
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if (array && key === "length") continue;
+      if (typeof key !== "string" || (array && key !== "" + i)) fail();
+      const prop = descriptor(value, key);
+      if (!prop.enumerable || !("value" in prop)) fail();
+      check(prop.value);
+    }
+  }
+
+  function encode(value) {
+    try {
+      check(value);
+      return stringify(value);
+    } catch {
+      fail();
+    }
+  }
+
+  function keyOf(key) {
+    if (typeof key !== "string") fail();
+    return key;
+  }
+
+  const storage = freeze({
+    async get(key) {
+      const value = get(keyOf(key));
+      return value === "" ? undefined : parse(value);
+    },
+    async put(key, value) {
+      if (!write(keyOf(key), encode(value))) throw RangeError("storage limit");
+    },
+    async delete(key) {
+      if (!write(keyOf(key), "")) throw RangeError("storage limit");
+    }
+  });
+
+  return async (module, spec) => {
+    const { names, call } = parse(spec);
+    const methods = module.methods;
+    if (typeof module.init !== "function" || !methods ||
+        typeof methods !== "object" || isArray(methods) ||
+        ownKeys(methods).length !== names.length) throw TypeError("invalid exports");
+    for (let i = 0; i < names.length; i++) {
+      if (typeof descriptor(methods, names[i])?.value !== "function")
+        throw TypeError("invalid method");
+    }
+    if (!call) return "null";
+    const ctx = freeze({
+      objectId: call.id,
+      storage,
+      reject(message) {
+        if (typeof message !== "string") fail();
+        reject(message);
+        throw Error("domain rejection");
+      }
+    });
+    const fn = call.method === null ? module.init : descriptor(methods, call.method).value;
+    const value = await apply(fn, undefined, [ctx, parse(call.input)]);
+    return encode(value === undefined ? null : value);
+  };
+})()
