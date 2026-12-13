@@ -246,6 +246,7 @@ impl Worker {
         request: Arc<ResolveCommitRequest>,
         end: Instant,
     ) -> Result<()> {
+        let start = Instant::now();
         let _timer = self.0.metrics.time("resolve");
         let answer = self.0.client.resolve((*request).clone(), end).await;
         let outcome = match &answer {
@@ -271,7 +272,7 @@ impl Worker {
             .and_then(|o| o.operation.as_ref())
             .expect("local request");
         tracing::info!(operation="resolve", worker_id=self.id(), object_id=%owner.object_id,
-            request_id=op.ids().1, epoch=owner.epoch, result=if outcome.is_some() {"completed"} else {"absent"});
+            request_id=op.ids().1, epoch=owner.epoch, duration_ms=start.elapsed().as_secs_f64()*1000.0, result=if outcome.is_some() {"completed"} else {"absent"});
         Ok(())
     }
 
