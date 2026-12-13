@@ -1,0 +1,77 @@
+name: Execution
+on:
+  pull_request:
+    paths: ['execution/**', 'api/proto/**', 'routing/**', '.github/workflows/execution.yml']
+  push:
+    branches: [main]
+    paths: ['execution/**', 'api/proto/**', 'routing/**', '.github/workflows/execution.yml']
+permissions:
+  contents: read
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: 4
+      RUSTY_V8_ARCHIVE_SHA256: c5182b69b5530da17d086a99deb595509af439cc26cc3612713087ebd75b7894
+    defaults:
+      run:
+        working-directory: execution
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: routing/go.sum
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler libprotobuf-dev libclang-dev
+          test -f /usr/include/google/protobuf/descriptor.proto
+          rustup toolchain install 1.98.1 --profile minimal --component rustfmt,clippy
+          rustup default 1.98.1
+      - run: cargo fmt --all -- --check
+      - name: Lint Rust workspace
+        shell: bash
+        run: |
+          cargo clippy --locked --workspace --all-features --all-targets -- -D warnings 2>&1 | tee "$RUNNER_TEMP/cargo.log"
+      - name: Test Rust workspace
+        shell: bash
+        run: cargo test --locked --workspace --all-features 2>&1 | tee "$RUNNER_TEMP/cargo.log"
+      - name: Annotate Cargo failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          log = Path(os.environ["RUNNER_TEMP"]) / "cargo.log"
+          if log.exists():
+              lines = log.read_text(errors="replace").splitlines()
+              tail = "\n".join(line[:500] for line in lines[-50:])
+              print("::error::" + tail.replace("%", "%25").replace("\n", "%0A"))
+          PY
+      - name: Test worker crashes over IPC
+        env:
+          DURO_TEST_TRANSPORT: duplex
+        run: cargo test --locked --all-features --test worker ten_process_losses_before_and_ten_after_commit
+      - run: cargo build --locked --bins --all-features
+      - run: python3 bench/report.py bench/raw
+      - name: Check Grafana queries and Prometheus configuration
+        run: |
+          cd observability
+          docker compose config --quiet
+          python3 check.py > "$RUNNER_TEMP/worker-rules.yml"
+          docker compose run --rm --no-deps -T --entrypoint /bin/promtool \
+            prometheus check config /etc/prometheus/prometheus.yml
+          docker compose run --rm --no-deps -T --entrypoint /bin/promtool \
+            -v "$RUNNER_TEMP/worker-rules.yml:/rules.yml:ro" prometheus check rules /rules.yml
+      - name: Test two workers behind the Go gateway
+        run: |
+          python3 e2e/router.py --policy hrw
+          python3 e2e/router.py --policy load
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: execution-gateway
+          path: execution/results/
+          if-no-files-found: ignore

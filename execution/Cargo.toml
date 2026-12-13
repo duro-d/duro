@@ -1,0 +1,47 @@
+[workspace]
+members = ["runtime", "scheduler", "state"]
+resolver = "3"
+
+[package]
+name = "duro-worker"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+default-run = "duro-worker"
+publish = false
+
+[features]
+stand = ["duro-state-client/stand"]
+
+[dependencies]
+duro-runtime = { path = "runtime" }
+duro-scheduler = { path = "scheduler" }
+duro-state-client = { path = "state" }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+etcd-client = "0.21"
+lru = "0.18"
+prometheus = { version = "0.14", features = ["process"] }
+prost = "0.14"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+tokio-util = "0.7"
+tonic = "0.14"
+tonic-health = "0.14"
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["process", "io-util", "io-std"] }
+duro-state-client = { path = "state", features = ["stand"] }
+serde_json = "1"
+sha2 = "0.11"
+
+[[bin]]
+name = "state-stand"
+path = "src/bin/state-stand.rs"
+required-features = ["stand"]
+
+[profile.dev]
+debug = 0
