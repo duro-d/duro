@@ -18,6 +18,23 @@
   const { isArray } = Array;
   const { isFinite } = Number;
   const plain = Object.prototype;
+  const text = String.prototype.isWellFormed;
+  const functionText = Function.prototype.toString;
+  const matches = RegExp.prototype.test;
+  const generator = getPrototypeOf(function* () {});
+  const asyncGenerator = getPrototypeOf(async function* () {});
+
+  // typeof alone also admits classes and functions returning iterators.
+  function handler(fn) {
+    if (typeof fn !== "function") return false;
+    const proto = getPrototypeOf(fn);
+    if (proto === generator || proto === asyncGenerator) return false;
+    return !apply(matches, /^class\b(?!\s*\()/, [apply(functionText, fn, [])]);
+  }
+
+  function validString(value) {
+    return typeof value === "string" && apply(text, value, []);
+  }
   const fail = () => {
     abort();
     throw TypeError("expected a JSON value");
@@ -26,7 +43,7 @@
   // Reject lossy conversions such as a dropped function property, a sparse
   // array, dates, custom toJSON, non-finite numbers and accessors.
   function check(value) {
-    if (value === null || typeof value === "boolean" || typeof value === "string") return;
+    if (value === null || typeof value === "boolean" || validString(value)) return;
     if (typeof value === "number" && isFinite(value)) return;
     if (typeof value !== "object" || typeof value.toJSON === "function") fail();
     const array = isArray(value);
@@ -37,7 +54,7 @@
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i];
       if (array && key === "length") continue;
-      if (typeof key !== "string" || (array && key !== "" + i)) fail();
+      if (!validString(key) || (array && key !== "" + i)) fail();
       const prop = descriptor(value, key);
       if (!prop.enumerable || !("value" in prop)) fail();
       check(prop.value);
@@ -54,7 +71,7 @@
   }
 
   function keyOf(key) {
-    if (typeof key !== "string") fail();
+    if (!validString(key)) fail();
     return key;
   }
 
@@ -74,11 +91,11 @@
   return async (module, spec) => {
     const { names, call } = parse(spec);
     const methods = module.methods;
-    if (typeof module.init !== "function" || !methods ||
+    if (!handler(module.init) || !methods ||
         typeof methods !== "object" || isArray(methods) ||
         ownKeys(methods).length !== names.length) throw TypeError("invalid exports");
     for (let i = 0; i < names.length; i++) {
-      if (typeof descriptor(methods, names[i])?.value !== "function")
+      if (!handler(descriptor(methods, names[i])?.value))
         throw TypeError("invalid method");
     }
     if (!call) return "null";
@@ -86,7 +103,7 @@
       objectId: call.id,
       storage,
       reject(message) {
-        if (typeof message !== "string") fail();
+        if (!validString(message)) fail();
         reject(message);
         throw Error("domain rejection");
       }
