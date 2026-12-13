@@ -532,6 +532,7 @@ dependencies = [
 name = "duro-state-client"
 version = "0.1.0"
 dependencies = [
+ "hyper-util",
  "json-syntax",
  "num-bigint",
  "prost",
@@ -545,6 +546,7 @@ dependencies = [
  "tonic-prost",
  "tonic-prost-build",
  "tonic-types",
+ "tower",
 ]
 
 [[package]]

@@ -54,6 +54,10 @@ pub fn auction() -> CodePackage {
     )
 }
 
+pub fn use_duplex() -> bool {
+    std::env::var("DURO_TEST_TRANSPORT").as_deref() == Ok("duplex")
+}
+
 async fn listener() -> (TcpListener, Endpoint) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -75,10 +79,20 @@ pub struct Node {
 
 impl Node {
     pub async fn new(state: Channel, config: Config) -> Self {
-        let (socket, endpoint) = listener().await;
         let worker = Worker::new(state, config).unwrap();
-        tokio::spawn(worker.clone().serve(socket, std::future::pending()));
-        let channel = endpoint.connect().await.unwrap();
+        let channel = if use_duplex() {
+            let (client, incoming) = duro_state_client::stand::duplex();
+            tokio::spawn(
+                worker
+                    .clone()
+                    .serve_incoming(incoming, std::future::pending()),
+            );
+            client
+        } else {
+            let (socket, endpoint) = listener().await;
+            tokio::spawn(worker.clone().serve(socket, std::future::pending()));
+            endpoint.connect().await.unwrap()
+        };
         Self {
             worker,
             rpc: Rpc::new(channel.clone()),
@@ -209,10 +223,17 @@ pub struct Lab {
 
 impl Lab {
     pub async fn new(config: Config) -> Self {
-        let (socket, endpoint) = listener().await;
         let stand = Stand::new(Duration::from_secs(600));
-        tokio::spawn(stand.clone().serve(socket, std::future::pending()));
-        let state = endpoint.connect().await.unwrap();
+        let (state, address) = if use_duplex() {
+            (stand.clone().in_process().await, String::new())
+        } else {
+            let (socket, endpoint) = listener().await;
+            tokio::spawn(stand.clone().serve(socket, std::future::pending()));
+            (
+                endpoint.connect().await.unwrap(),
+                endpoint.uri().to_string(),
+            )
+        };
         let mut store = Storage::new(state.clone());
         store
             .register_controller_term(RegisterControllerTermRequest { controller_term: 1 })
@@ -221,7 +242,7 @@ impl Lab {
         let node = Node::new(state.clone(), config).await;
         Self {
             stand,
-            address: endpoint.uri().to_string(),
+            address,
             state,
             store,
             node,

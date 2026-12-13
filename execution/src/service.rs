@@ -169,6 +169,24 @@ impl Worker {
         listener: TcpListener,
         shutdown: impl Future<Output = ()>,
     ) -> std::result::Result<(), tonic::transport::Error> {
+        self.serve_incoming(TcpListenerStream::new(listener), shutdown)
+            .await
+    }
+
+    /// Keep the service stack identical for TCP and isolated byte streams.
+    pub async fn serve_incoming<IO>(
+        self,
+        incoming: impl tokio_stream::Stream<Item = std::io::Result<IO>>,
+        shutdown: impl Future<Output = ()>,
+    ) -> std::result::Result<(), tonic::transport::Error>
+    where
+        IO: tokio::io::AsyncRead
+            + tokio::io::AsyncWrite
+            + tonic::transport::server::Connected
+            + Send
+            + Unpin
+            + 'static,
+    {
         let (reporter, health) = tonic_health::server::health_reporter();
         let mut ready = self.0.ready.subscribe();
         let report = |ok| {
@@ -202,7 +220,7 @@ impl Worker {
                     .max_encoding_message_size(FRAME)
                     .max_decoding_message_size(FRAME),
             )
-            .serve_with_incoming_shutdown(TcpListenerStream::new(listener), async {
+            .serve_with_incoming_shutdown(incoming, async {
                 shutdown.await;
                 self.set_ready(false);
             });
