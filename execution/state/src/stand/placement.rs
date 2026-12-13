@@ -1,7 +1,6 @@
 //! Placement side of the same in-memory fixture, for testing unmodified clients.
 use std::time::SystemTime;
 
-use prost::Message;
 use prost_types::Timestamp;
 use sha2::{Digest, Sha256};
 use tonic::Request;
@@ -113,14 +112,27 @@ impl PlacementService for Stand {
             let p = r.into_inner().code.ok_or(Error::InvalidArgument)?;
             let manifest = p.manifest.as_ref().ok_or(Error::InvalidArgument)?;
             let code = manifest.code.clone().ok_or(Error::InvalidArgument)?;
-            if manifest.encoded_len() + p.bundle.len() > 1 << 20 {
+            // Count the compact UTF-8 manifest with the hex digest, as the
+            // worker does. The protobuf envelope uses a shorter binary hash.
+            let json = serde_json::json!({
+                "type": code.r#type, "version": code.version,
+                "runtime": manifest.runtime, "format": manifest.format,
+                "sha256": "0".repeat(64), "methods": manifest.methods,
+            });
+            if json.to_string().len() + p.bundle.len() > 1 << 20 {
                 return Err(Error::LimitExceeded);
             }
+            let mut names = std::collections::HashSet::new();
             if code.r#type.is_empty()
                 || code.version.is_empty()
                 || p.bundle.is_empty()
                 || manifest.runtime != "javascript-v8"
                 || manifest.format != "esm"
+                || manifest
+                    .methods
+                    .iter()
+                    .any(|m| m.is_empty() || !names.insert(m))
+                || std::str::from_utf8(&p.bundle).is_err()
                 || Sha256::digest(&p.bundle).as_slice() != code.sha256
             {
                 return Err(Error::InvalidArgument);
@@ -171,11 +183,14 @@ impl PlacementService for Stand {
     async fn get_owner(&self, r: Request<GetOwnerRequest>) -> Rpc<GetOwnerResponse> {
         self.transaction(|db| {
             let o = db.committed(&r.into_inner().object_id)?;
-            if o.pending() || !o.live() {
+            if o.pending() || (o.lease.is_some() && !o.live()) {
                 return Err(Error::Unavailable);
             }
             Ok(GetOwnerResponse {
-                assignment: o.lease.clone().map(get_owner_response::Assignment::Active),
+                assignment: Some(match &o.lease {
+                    Some(lease) => get_owner_response::Assignment::Active(lease.clone()),
+                    None => get_owner_response::Assignment::Unassigned(()),
+                }),
             })
         })
     }
@@ -282,4 +297,73 @@ impl PlacementService for Stand {
             Ok(RenewLeasesResponse { results })
         })
     }
+}
+
+#[tokio::test]
+async fn a_committed_object_without_a_lease_needs_first_activation() {
+    use super::Object;
+    use crate::stand::Stand;
+    use std::time::Duration;
+    let stand = Stand::new(Duration::from_secs(30));
+    let id = String::from("unassigned");
+    {
+        let mut db = stand.0.lock().unwrap();
+        db.term = 1;
+        db.objects.insert(
+            id.clone(),
+            Object {
+                created: true,
+                ..Default::default()
+            },
+        );
+    }
+    let channel = stand.in_process().await;
+    let mut client = placement_service_client::PlacementServiceClient::new(channel);
+    let req = GetOwnerRequest {
+        object_id: id.clone(),
+    };
+    assert_eq!(
+        client
+            .get_owner(req.clone())
+            .await
+            .unwrap()
+            .into_inner()
+            .assignment,
+        Some(get_owner_response::Assignment::Unassigned(()))
+    );
+    let t = client
+        .begin_transfer(BeginTransferRequest {
+            controller_term: 1,
+            transition_id: "first".into(),
+            object_id: id,
+            target_worker_id: "A".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .transfer
+        .unwrap();
+    assert!(t.source.is_none());
+    assert_eq!(t.phase(), TransferPhase::Activating);
+    let owner = t.target.unwrap().owner.unwrap();
+    assert_eq!(owner.epoch, 1);
+    assert_eq!(
+        crate::classify(&client.get_owner(req.clone()).await.unwrap_err()),
+        Error::Unavailable
+    );
+    client
+        .finish_transfer(FinishTransferRequest {
+            controller_term: 1,
+            transition_id: "first".into(),
+            activated_owner: Some(owner.clone()),
+        })
+        .await
+        .unwrap();
+    let Some(get_owner_response::Assignment::Active(lease)) =
+        client.get_owner(req).await.unwrap().into_inner().assignment
+    else {
+        panic!()
+    };
+    assert_eq!(lease.owner, Some(owner));
 }

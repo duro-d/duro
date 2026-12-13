@@ -1,0 +1,68 @@
+[
+  {
+    "scenario": "discovery loss and re-registration",
+    "elapsed_s": 20.521
+  },
+  {
+    "scenario": "ready",
+    "elapsed_s": 20.625,
+    "policy": "hrw",
+    "workers": [
+      "025d290f-003a-4514-90c3-43fd71803af9",
+      "b9afa7a5-1f35-48fb-83d5-7451f33c75f0"
+    ],
+    "etcd": "quay.io/coreos/etcd:v3.6.5@sha256:3397341272b9e0a6f44d7e3fc7c321c6efe6cbe82ce866b9b01d0c704bfc5bf3",
+    "v8": "15.8.62.23-rusty",
+    "config": "Config { queue: Limits { slots: 4, per_object: 100, total: 1000 }, handler_timeout: 1s, rpc_timeout: 5s, code_bytes: 67108864, state_bytes: 268435456, assignment_bytes: 134217728, commit_bytes: 67108864 }",
+    "state": "stand"
+  },
+  {
+    "scenario": "registration, validation and timeout",
+    "elapsed_s": 24.053
+  },
+  {
+    "scenario": "concurrent quota, replay, conflict and rejection",
+    "elapsed_s": 24.096
+  },
+  {
+    "scenario": "auction",
+    "elapsed_s": 24.125
+  },
+  {
+    "scenario": "manual move",
+    "elapsed_s": 24.985,
+    "previous": "025d290f-003a-4514-90c3-43fd71803af9",
+    "current": "b9afa7a5-1f35-48fb-83d5-7451f33c75f0",
+    "epoch": 2,
+    "calls": 96,
+    "overlapping_calls": 9,
+    "retries": 32,
+    "move_ms": 417.404,
+    "max_success_gap_ms": 417.919,
+    "p95_ms": 437.681,
+    "p99_ms": 458.93,
+    "target_kv_bytes": 12,
+    "transition_id": "plan-manual-d8ea6eaadb73cf0aa846d1c6f33e6873",
+    "reason": "plan-manual"
+  },
+  {
+    "scenario": "live dashboard",
+    "elapsed_s": 26.457,
+    "panels": 16,
+    "queries": 21,
+    "targets": 2
+  },
+  {
+    "scenario": "process loss and confirmed mutation",
+    "elapsed_s": 33.618,
+    "worker": "025d290f-003a-4514-90c3-43fd71803af9",
+    "epoch": 3,
+    "elapsed_since_kill_s": 7.147,
+    "transition_id": "recover-c47ef6ea95c6157c962c75f18664bf71",
+    "reason": "recover"
+  },
+  {
+    "scenario": "Prometheus observed worker loss and reactivation",
+    "elapsed_s": 35.052
+  }
+]

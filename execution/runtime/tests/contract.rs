@@ -107,6 +107,8 @@ async fn registration_checks_esm_and_exact_manifest_without_running_init() {
     );
     for raw in [
         "export const methods = {};",
+        "export function init(){} export const methods={run(){}}; export default 1;",
+        "export function init(){} export const methods={run(){}}, extra=1;",
         "export class init {} export const methods={run(){}}",
         "export function* init(){} export const methods={run(){}}",
         "export function init(){} export const methods={run:class {}}",

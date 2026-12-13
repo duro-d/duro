@@ -13,7 +13,7 @@
     if (name in globalThis) throw Error("unsafe global");
   }
   const { parse, stringify } = JSON;
-  const { freeze, getPrototypeOf, getOwnPropertyDescriptor: descriptor } = Object;
+  const { freeze, getOwnPropertyNames, getPrototypeOf, getOwnPropertyDescriptor: descriptor } = Object;
   const { ownKeys, apply, construct } = Reflect;
   // Resizable backing stores use V8's page allocator, bypassing the
   // per-isolate ArrayBuffer allocator. Expose only fixed-size buffers.
@@ -112,7 +112,7 @@
   return async (module, spec) => {
     const { names, call } = parse(spec);
     const methods = module.methods;
-    if (!handler(module.init) || !methods ||
+    if (getOwnPropertyNames(module).length !== 2 || !handler(module.init) || !methods ||
         typeof methods !== "object" || isArray(methods) ||
         ownKeys(methods).length !== names.length) throw TypeError("invalid exports");
     for (let i = 0; i < names.length; i++) {

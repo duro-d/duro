@@ -1,7 +1,13 @@
+#[path = "worker/conformance.rs"]
+mod conformance;
+#[path = "worker/objects.rs"]
+mod objects;
 #[path = "worker/profiles.rs"]
 mod profiles;
 #[path = "worker/restarts.rs"]
 mod restarts;
+#[path = "worker/soak.rs"]
+mod soak;
 mod support;
 
 use std::time::{Duration, Instant};
@@ -581,6 +587,12 @@ async fn a_disconnected_client_cannot_release_an_in_flight_commit() {
     pause.entered.await.unwrap();
     caller.abort();
     assert!(caller.await.unwrap_err().is_cancelled());
+    until(|| {
+        node.worker
+            .metrics()
+            .contains(r#"duro_worker_requests_total{operation="invoke",result="CANCELLED"} 1"#)
+    })
+    .await;
     let o = owner.clone();
     let n = node.clone();
     let waiting = tokio::spawn(async move { n.spend(&o, "later", 1).await });
