@@ -1,0 +1,2 @@
+- targets:
+    - host.docker.internal:9200

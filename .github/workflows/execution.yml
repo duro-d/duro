@@ -35,6 +35,15 @@ jobs:
           cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
           cargo test --locked --workspace --all-features
           cargo build --locked --bins --all-features
+      - name: Check Grafana queries and Prometheus configuration
+        run: |
+          cd observability
+          docker compose config --quiet
+          python3 check.py > "$RUNNER_TEMP/worker-rules.yml"
+          docker compose run --rm --no-deps -T --entrypoint /bin/promtool \
+            prometheus check config /etc/prometheus/prometheus.yml
+          docker compose run --rm --no-deps -T --entrypoint /bin/promtool \
+            -v "$RUNNER_TEMP/worker-rules.yml:/rules.yml:ro" prometheus check rules /rules.yml
       - name: Test two workers behind the Go gateway
         run: |
           python3 e2e/router.py --policy hrw

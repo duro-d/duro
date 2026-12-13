@@ -726,6 +726,29 @@ async fn readiness_health_load_and_metrics_have_bounded_labels() {
     ] {
         assert!(!metrics.contains(token), "{token}");
     }
+    // Keep Grafana wired to the actual Prometheus exposition, including
+    // counter suffixes and histogram buckets.
+    let dashboard: serde_json::Value = serde_json::from_str(include_str!(
+        "../observability/grafana/dashboards/worker.json"
+    ))
+    .unwrap();
+    for panel in dashboard["panels"].as_array().unwrap() {
+        for target in panel["targets"].as_array().unwrap() {
+            let expr = target["expr"].as_str().unwrap();
+            for name in expr.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+                if name.starts_with("duro_worker_")
+                    || (cfg!(target_os = "linux") && name.starts_with("process_"))
+                {
+                    assert!(
+                        metrics.lines().any(|l| l
+                            .strip_prefix(name)
+                            .is_some_and(|s| s.starts_with([' ', '{']))),
+                        "missing {name}"
+                    );
+                }
+            }
+        }
+    }
     assert!(metrics.contains("duro_worker_events_total{event=\"replay\"} 3"));
     let expiry = end();
     let sample = loop {

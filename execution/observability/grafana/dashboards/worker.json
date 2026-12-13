@@ -1,0 +1,520 @@
+{
+  "uid": "duro-worker",
+  "title": "Duro · Исполнение объектов",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Вызовы и создание",
+      "description": "Завершённые попытки, включая повторы и ошибки. Обращения контроллера исключены.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation) (rate(duro_worker_requests_total{job=\"duro-worker\",operation=~\"create|invoke\"}[30s]))",
+          "legendFormat": "{{operation}} · всего"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (operation) (rate(duro_worker_requests_total{job=\"duro-worker\",operation=~\"create|invoke\",result=\"OK\"}[30s]))",
+          "legendFormat": "{{operation}} · OK"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(duro_worker_events_total{job=\"duro-worker\",event=\"replay\"}[30s]))",
+          "legendFormat": "сохранённый результат"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Отказы и ошибки",
+      "description": "DOMAIN_REJECTED означает подтверждённый предметный отказ. OVERLOADED показывает отказ на входе или нехватку ресурсов.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation, result) (rate(duro_worker_requests_total{job=\"duro-worker\",result!=\"OK\"}[30s]))",
+          "legendFormat": "{{operation}} · {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Время обработки gRPC",
+      "description": "Задержки по операциям на стороне исполнителя за 30 с. Оценка по корзинам гистограммы.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, operation) (rate(duro_worker_rpc_seconds_bucket{job=\"duro-worker\"}[30s])))",
+          "legendFormat": "p95 · {{operation}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.99, sum by (le, operation) (rate(duro_worker_rpc_seconds_bucket{job=\"duro-worker\"}[30s])))",
+          "legendFormat": "p99 · {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "p99 по этапам",
+      "description": "Время ожидания очереди, JS, загрузки, проверки, записи и разрешения исхода измеряется отдельно. Сумма процентилей не равна полной задержке.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.99, sum by (le, stage) (rate(duro_worker_stage_seconds_bucket{job=\"duro-worker\"}[30s])))",
+          "legendFormat": "{{stage}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Нода и сбор метрик",
+      "description": "Значение 1 для ready означает готовность принимать работу. Состояние up отражает доступность HTTP для Prometheus.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "duro_worker_current{job=\"duro-worker\",kind=\"ready\"}",
+          "legendFormat": "{{instance}} · ready"
+        },
+        {
+          "refId": "B",
+          "expr": "up{job=\"duro-worker\"}",
+          "legendFormat": "{{instance}} · up"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Очередь и лимит",
+      "description": "Ожидающие создания, вызовы и активации. Выполняемые операции учитываются отдельно.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "duro_worker_current{job=\"duro-worker\",kind=~\"waiting|queue_limit\"}",
+          "legendFormat": "{{instance}} · {{kind}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Занятость мест исполнения",
+      "description": "Доля времени в последнем закрытом окне. Ожидание ответа хранения занимает место. Ось от нуля до 100%.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "duro_worker_busy_fraction{job=\"duro-worker\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Назначения и активные объекты",
+      "description": "В assignments входят и неподтверждённые создания. В objects входят ID с выполняющейся или ожидающей работой.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "duro_worker_current{job=\"duro-worker\",kind=~\"assignments|objects|running|slots\"}",
+          "legendFormat": "{{instance}} · {{kind}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Ожидание подтверждения",
+      "description": "pending_commits включает активные записи и неизвестные исходы. ambiguous_commits показывает только операции, для которых нужен разбор после выхода из очереди.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "duro_worker_current{job=\"duro-worker\",kind=~\"pending_commits|ambiguous_commits\"}",
+          "legendFormat": "{{instance}} · {{kind}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Проверка результатов записи",
+      "description": "Число событий за 30 с. Повторные запросы к хранилищу могут относиться к одной попытке.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (instance, event) (increase(duro_worker_events_total{job=\"duro-worker\",event=~\"commit_error|unresolved|resolved_completed|resolved_absent\"}[30s]))",
+          "legendFormat": "{{instance}} · {{event}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Переносы",
+      "description": "Запросы drain по фазам и успешные активации при переносе за 30 с. Повторный опрос учитывается отдельно.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (instance, event) (increase(duro_worker_events_total{job=\"duro-worker\",event=~\"draining|drained|transfer_activation\"}[30s]))",
+          "legendFormat": "{{instance}} · {{event}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Загрузка пакетов и KV",
+      "description": "Полезные байты, полученные от хранения. Заголовки транспорта и данные ответов клиенту исключены.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (instance, kind) (rate(duro_worker_loaded_bytes_total{job=\"duro-worker\"}[30s]))",
+          "legendFormat": "{{instance}} · {{kind}}"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Память кешей",
+      "description": "Занятые байты и бюджет по кешам. В оценку включены ключи и служебные данные.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "duro_worker_cache{job=\"duro-worker\",kind=~\"bytes|limit_bytes\"}",
+          "legendFormat": "{{instance}} · {{cache}} · {{kind}}"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Попадания, промахи и вытеснения",
+      "description": "Скорости по обоим кешам. Попадание по KV требует подтверждения ревизии хранения.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (instance, event) (rate(duro_worker_events_total{job=\"duro-worker\",event=~\"(code|state)_(hit|miss)\"}[30s]))",
+          "legendFormat": "{{instance}} · {{event}}"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(duro_worker_cache{job=\"duro-worker\",kind=\"evictions\"}[30s])",
+          "legendFormat": "{{instance}} · {{cache}} · вытеснения"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "title": "CPU процесса",
+      "description": "Среднее число занятых ядер за 30 с на Linux.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(process_cpu_seconds_total{job=\"duro-worker\"}[30s])",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "Память процесса",
+      "description": "Резидентная память процесса на Linux, включая V8, транспорт и кеши.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_resident_memory_bytes{job=\"duro-worker\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    }
+  ]
+}
