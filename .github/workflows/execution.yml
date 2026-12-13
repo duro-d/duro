@@ -34,6 +34,7 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
           cargo test --locked --workspace --all-features
+          DURO_TEST_TRANSPORT=duplex cargo test --locked --all-features --test worker ten_process_losses_before_and_ten_after_commit
           cargo build --locked --bins --all-features
           python3 bench/report.py bench/raw
       - name: Check Grafana queries and Prometheus configuration
