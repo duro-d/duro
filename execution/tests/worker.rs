@@ -114,6 +114,97 @@ async fn validation_pinning_creation_and_identity() {
 }
 
 #[tokio::test]
+async fn evicted_state_and_bundle_reload_the_pinned_version() {
+    // Each cache fits either item separately, but not both.
+    let lab = Lab::new(Config {
+        state_bytes: 640,
+        code_bytes: 2048,
+        ..Config::default()
+    })
+    .await;
+    let q = lab.create_quota("q").await;
+    assert_eq!(
+        lab.node.spend(&q, "pay", 3).await,
+        Ok(ok(r#"{"remaining":7}"#))
+    );
+    let mut newer = package(
+        "Quota",
+        "export function init(){};export const methods={}",
+        &[],
+    );
+    newer
+        .manifest
+        .as_mut()
+        .unwrap()
+        .code
+        .as_mut()
+        .unwrap()
+        .version = "2".into();
+    lab.register(newer).await.unwrap();
+    lab.register(auction()).await.unwrap();
+    let a = lab.create("Auction", "a", r#"{"startPrice":10}"#).await;
+    assert_eq!(
+        lab.node.spend(&q, "again", 2).await,
+        Ok(ok(r#"{"remaining":5}"#))
+    );
+    assert_eq!(
+        lab.node.invoke(&a, "show", "getSummary", "null").await,
+        Ok(ok(r#"{"price":10,"bidder":null,"closed":false}"#))
+    );
+    assert_eq!(
+        lab.node.spend(&q, "pay", 3).await,
+        Ok(ok(r#"{"remaining":7}"#))
+    );
+    assert_eq!(lab.remaining("q").await, 5);
+    let metrics = lab.node.worker.metrics();
+    for name in ["code", "state"] {
+        let series = format!(r#"duro_worker_cache{{cache="{name}",kind="evictions"}} "#);
+        let count = metrics
+            .lines()
+            .find_map(|line| line.strip_prefix(&series))
+            .unwrap();
+        assert!(count.parse::<u64>().unwrap() >= 3, "{series}{count}");
+    }
+}
+
+#[tokio::test]
+async fn full_snapshot_round_trips_and_rejects_an_extra_byte() {
+    let lab = Lab::new(Config {
+        state_bytes: 0,
+        ..Config::default()
+    })
+    .await;
+    let code = r#"
+    export async function init(ctx) {
+        await ctx.storage.put("k", "x".repeat(1048573));
+    }
+    export const methods = {
+        async grow(ctx) { await ctx.storage.put("", 1); },
+        async size(ctx) { return (await ctx.storage.get("k")).length; },
+        async shrink(ctx) { await ctx.storage.delete("k"); await ctx.storage.put("small", null); }
+    };"#;
+    lab.register(package("Blob", code, &["grow", "size", "shrink"]))
+        .await
+        .unwrap();
+    let owner = lab.create("Blob", "blob", "null").await;
+    assert_eq!(lab.read("blob", "k").await.unwrap().len(), (1 << 20) - 1);
+    assert_eq!(
+        lab.node.invoke(&owner, "try", "grow", "null").await,
+        Err(Error::LimitExceeded)
+    );
+    assert_eq!(
+        lab.node.invoke(&owner, "size", "size", "null").await,
+        Ok(ok("1048573"))
+    );
+    assert_eq!(
+        lab.node.invoke(&owner, "try", "shrink", "null").await,
+        Ok(ok("null"))
+    );
+    assert_eq!(lab.read("blob", "k").await, Err(Error::NotFound));
+    assert_eq!(lab.read("blob", "small").await.unwrap(), b"null");
+}
+
+#[tokio::test]
 async fn rejected_init_and_lost_init_reply() {
     let lab = Lab::new(Config::default()).await;
     lab.register(quota()).await.unwrap();
