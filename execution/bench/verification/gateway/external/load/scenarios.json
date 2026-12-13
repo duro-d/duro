@@ -1,0 +1,53 @@
+[
+  {
+    "scenario": "ready",
+    "elapsed_s": 1.374,
+    "policy": "load",
+    "workers": [
+      "732bdacd-9e39-47d0-9c3d-5f9e7d3f1c81",
+      "d3244fc6-b0c6-4423-bcc8-29548844127e"
+    ],
+    "etcd": "quay.io/coreos/etcd:v3.6.5@sha256:3397341272b9e0a6f44d7e3fc7c321c6efe6cbe82ce866b9b01d0c704bfc5bf3",
+    "v8": "15.8.62.23-rusty",
+    "config": "Config { queue: Limits { slots: 4, per_object: 100, total: 1000 }, handler_timeout: 1s, rpc_timeout: 5s, code_bytes: 67108864, state_bytes: 268435456, assignment_bytes: 134217728, commit_bytes: 67108864 }",
+    "state": "external"
+  },
+  {
+    "scenario": "registration, validation and timeout",
+    "elapsed_s": 2.451
+  },
+  {
+    "scenario": "concurrent quota, replay, conflict and rejection",
+    "elapsed_s": 2.502
+  },
+  {
+    "scenario": "auction",
+    "elapsed_s": 2.533
+  },
+  {
+    "scenario": "manual move",
+    "elapsed_s": 3.811,
+    "previous": "732bdacd-9e39-47d0-9c3d-5f9e7d3f1c81",
+    "current": "d3244fc6-b0c6-4423-bcc8-29548844127e",
+    "epoch": 2,
+    "calls": 96,
+    "overlapping_calls": 9,
+    "retries": 64,
+    "move_ms": 828.833,
+    "max_success_gap_ms": 824.947,
+    "p95_ms": 851.982,
+    "p99_ms": 862.629,
+    "target_kv_bytes": 12,
+    "transition_id": "plan-manual-a1a2d9bb81925b16c50662306a4a7da1",
+    "reason": "plan-manual"
+  },
+  {
+    "scenario": "process loss and confirmed mutation",
+    "elapsed_s": 13.317,
+    "worker": "732bdacd-9e39-47d0-9c3d-5f9e7d3f1c81",
+    "epoch": 3,
+    "elapsed_since_kill_s": 9.485,
+    "transition_id": "recover-800d26fca7c2f359e548c5f4b48e5def",
+    "reason": "recover"
+  }
+]

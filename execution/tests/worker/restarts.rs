@@ -283,3 +283,60 @@ async fn ten_process_losses_before_and_ten_after_commit() {
         start.elapsed()
     );
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sigterm_waits_for_a_dispatched_commit() {
+    if use_duplex() {
+        return; // SIGTERM exercises the TCP binary and its HTTP listener.
+    }
+    let lab = Lab::new(Config::default()).await;
+    lab.register(quota()).await.unwrap();
+    let mut process = Process::start(&lab.address, &[]).await;
+    let owner = process.create(&lab, "shutdown").await;
+    let gate = lab.stand.pause_next("shutdown", Point::BeforeCommit);
+    let mut rpc = process.rpc.clone();
+    let req = invoke(&owner, "pay", "spend", r#"{"amount":3}"#);
+    let caller = tokio::spawn(async move { rpc.invoke_object(req).await });
+    timeout(WAIT, gate.entered).await.unwrap().unwrap();
+    assert!(
+        Command::new("kill")
+            .arg("-TERM")
+            .arg(process.child.id().unwrap().to_string())
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+    // Wait until shutdown has actually stopped accepting HTTP connections.
+    timeout(Duration::from_secs(3), async {
+        while tokio::net::TcpStream::connect(&process.metrics)
+            .await
+            .is_ok()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(process.child.try_wait().unwrap().is_none());
+    gate.resume.send(()).unwrap();
+    let reply = timeout(WAIT, caller)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        reply.outcome.unwrap().outcome,
+        Some(ok(r#"{"remaining":7}"#))
+    );
+    assert!(
+        timeout(WAIT, process.child.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(lab.remaining("shutdown").await, 7);
+}

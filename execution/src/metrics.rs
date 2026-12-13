@@ -43,7 +43,7 @@ impl Metrics {
                 1.0, 2.5, 5.0, 10.0,
             ])
         };
-        Self {
+        let metrics = Self {
             requests: metric!(IntCounterVec::new(
                 Opts::new("duro_worker_requests_total", "Completed worker RPCs"),
                 &["operation", "result"]
@@ -83,7 +83,34 @@ impl Metrics {
                 &["cache", "kind"]
             )),
             registry,
+        };
+        // A counter first exposed at 1 hides its first increment from
+        // increase() and rate(). Publish zeroes for the bounded event set.
+        for event in [
+            "replay",
+            "draining",
+            "drained",
+            "transfer_activation",
+            "code_hit",
+            "code_miss",
+            "state_hit",
+            "state_miss",
+            "resolved_completed",
+            "resolved_absent",
+            "unresolved",
+            "commit_error",
+        ] {
+            metrics.events.with_label_values(&[event]);
         }
+        for kind in ["code", "kv"] {
+            metrics.loaded.with_label_values(&[kind]);
+        }
+        for operation in ["invoke", "create"] {
+            for result in ["OK", "OVERLOADED", "DOMAIN_REJECTED", "CANCELLED"] {
+                metrics.requests.with_label_values(&[operation, result]);
+            }
+        }
+        metrics
     }
 
     pub fn time(&self, stage: &'static str) -> HistogramTimer {

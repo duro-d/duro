@@ -1,7 +1,13 @@
+#[path = "worker/conformance.rs"]
+mod conformance;
+#[path = "worker/objects.rs"]
+mod objects;
 #[path = "worker/profiles.rs"]
 mod profiles;
 #[path = "worker/restarts.rs"]
 mod restarts;
+#[path = "worker/soak.rs"]
+mod soak;
 mod support;
 
 use std::time::{Duration, Instant};

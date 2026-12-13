@@ -55,7 +55,11 @@ jobs:
           DURO_TEST_TRANSPORT: duplex
         run: cargo test --locked --all-features --test worker ten_process_losses_before_and_ten_after_commit
       - run: cargo build --locked --bins --all-features
-      - run: python3 bench/report.py bench/raw
+      - name: Verify archived measurements without generating load
+        run: |
+          python3 bench/report.py bench/raw
+          python3 bench/report.py bench/verification/tcp
+          python3 bench/soak_report.py bench/verification/soak
       - name: Check Grafana queries and Prometheus configuration
         run: |
           cd observability
@@ -67,11 +71,16 @@ jobs:
             -v "$RUNNER_TEMP/worker-rules.yml:/rules.yml:ro" prometheus check rules /rules.yml
       - name: Test two workers behind the Go gateway
         run: |
-          python3 e2e/router.py --policy hrw
+          python3 e2e/router.py --policy hrw --observe --artifacts results/observed
           python3 e2e/router.py --policy load
+      - name: Verify the external gRPC contract and both gateway policies
+        run: python3 e2e/external.py --policy hrw --policy load
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: execution-gateway
-          path: execution/results/
+          path: |
+            execution/results/**/scenarios.json
+            execution/results/**/transfer.json
+            execution/results/**/dashboard.json
           if-no-files-found: ignore
