@@ -107,6 +107,10 @@ async fn registration_checks_esm_and_exact_manifest_without_running_init() {
     );
     for raw in [
         "export const methods = {};",
+        "export class init {} export const methods={run(){}}",
+        "export function* init(){} export const methods={run(){}}",
+        "export function init(){} export const methods={run:class {}}",
+        "export function init(){} export const methods={async *run(){}}",
         "export function init(){} export const methods = {run: 1};",
         "export function init(){} export const methods = {get run(){return ()=>{}}};",
         "export function init(){} export const methods = {run(){}, extra(){}};",
@@ -192,6 +196,11 @@ async fn only_json_results_and_rejections_are_prepared() {
     for failure in [
         "throw Error('private')",
         "return 1n",
+        r#"return "\uD800""#,
+        r#"await ctx.storage.get("\uD800")"#,
+        r#"await ctx.storage.put("\uD800", 1)"#,
+        r#"await ctx.storage.put("ok", {"\uDC00":2})"#,
+        r#"ctx.reject("\uDC00")"#,
         "return Symbol('bad')",
         "return () => 1",
         "return {a: undefined}",
