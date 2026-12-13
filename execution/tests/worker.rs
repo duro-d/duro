@@ -459,6 +459,68 @@ async fn incomplete_commit_blocks_only_one_object_and_its_drain() {
 }
 
 #[tokio::test]
+async fn primary_loss_cannot_turn_an_unconfirmed_write_into_success() {
+    let lab = Lab::new(Config::default()).await;
+    let node = &lab.node;
+    let first = lab.create_quota("before").await;
+    let second = lab.create_quota("after").await;
+    // The first reply can only be an error. For the second object, lose the
+    // reply to a commit that actually modified the stand's confirmed data.
+    let pause = lab.stand.pause_next("before", Point::BeforeCommit);
+    let n = node.clone();
+    let o = first.clone();
+    let attempt = tokio::spawn(async move { n.spend(&o, "pay", 3).await });
+    pause.entered.await.unwrap();
+    lab.stand.fail_next("after", Point::AfterCommit);
+    assert_eq!(node.spend(&second, "pay", 3).await, Err(Error::Unavailable));
+    lab.stand.set_confirmed(false);
+    pause.resume.send(()).unwrap();
+    assert_eq!(attempt.await.unwrap(), Err(Error::Unavailable));
+    for owner in [&first, &second] {
+        assert_eq!(node.spend(owner, "pay", 3).await, Err(Error::Unavailable));
+        assert_eq!(node.spend(owner, "other", 1).await, Err(Error::Unavailable));
+    }
+    let owners = [first, second];
+    assert!(node.confirm(&owners).await.unwrap().is_empty());
+    assert!(
+        node.worker
+            .metrics()
+            .contains(r#"duro_worker_current{kind="ambiguous_commits"} 2"#)
+    );
+    lab.stand.set_confirmed(true);
+    // No new invocation or drain. The bounded background resolver must also
+    // make progress when the original callers never come back.
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while node.confirm(&owners).await.unwrap() != owners {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let metrics = node.worker.metrics();
+    for series in [
+        r#"duro_worker_events_total{event="resolved_completed"} 1"#,
+        r#"duro_worker_events_total{event="resolved_absent"} 1"#,
+        r#"duro_worker_current{kind="ambiguous_commits"} 0"#,
+    ] {
+        assert!(metrics.contains(series), "{series}");
+    }
+    assert_eq!(lab.remaining("before").await, 10);
+    assert_eq!(lab.remaining("after").await, 7);
+    for owner in owners {
+        assert_eq!(
+            node.spend(&owner, "pay", 3).await,
+            Ok(ok(r#"{"remaining":7}"#))
+        );
+        assert_eq!(
+            node.spend(&owner, "other", 1).await,
+            Ok(ok(r#"{"remaining":6}"#))
+        );
+        assert_eq!(lab.remaining(&owner.object_id).await, 6);
+    }
+}
+
+#[tokio::test]
 async fn a_disconnected_client_cannot_release_an_in_flight_commit() {
     let lab = Lab::new(Config::default()).await;
     let owner = lab.create_quota("q").await;
