@@ -91,7 +91,9 @@ pub async fn supervise(
         }
         let registry = endpoints.is_empty() || entry.is_some();
         let ready = storage && registry;
-        if worker.ready() != ready || !ready {
+        let changed = worker.ready() != ready;
+        worker.set_ready(ready);
+        if changed || !ready {
             tracing::info!(
                 operation = "readiness",
                 worker_id = worker.id(),
@@ -100,7 +102,6 @@ pub async fn supervise(
                 ready
             );
         }
-        worker.set_ready(ready);
     }
     worker.set_ready(false);
     if let Some(registration) = entry {

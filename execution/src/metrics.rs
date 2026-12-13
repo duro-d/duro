@@ -43,7 +43,7 @@ impl Metrics {
                 1.0, 2.5, 5.0, 10.0,
             ])
         };
-        Self {
+        let metrics = Self {
             requests: metric!(IntCounterVec::new(
                 Opts::new("duro_worker_requests_total", "Completed worker RPCs"),
                 &["operation", "result"]
@@ -83,7 +83,34 @@ impl Metrics {
                 &["cache", "kind"]
             )),
             registry,
+        };
+        // A counter first exposed at 1 hides its first increment from
+        // increase() and rate(). Publish zeroes for the bounded event set.
+        for event in [
+            "replay",
+            "draining",
+            "drained",
+            "transfer_activation",
+            "code_hit",
+            "code_miss",
+            "state_hit",
+            "state_miss",
+            "resolved_completed",
+            "resolved_absent",
+            "unresolved",
+            "commit_error",
+        ] {
+            metrics.events.with_label_values(&[event]);
         }
+        for kind in ["code", "kv"] {
+            metrics.loaded.with_label_values(&[kind]);
+        }
+        for operation in ["invoke", "create"] {
+            for result in ["OK", "OVERLOADED", "DOMAIN_REJECTED", "CANCELLED"] {
+                metrics.requests.with_label_values(&[operation, result]);
+            }
+        }
+        metrics
     }
 
     pub fn time(&self, stage: &'static str) -> HistogramTimer {
@@ -101,7 +128,9 @@ impl Metrics {
     }
 }
 
-pub(crate) struct Event {
+pub(crate) struct Event<'a> {
+    worker: &'a Worker,
+    finished: bool,
     action: &'static str,
     start: Instant,
     id: String,
@@ -110,14 +139,17 @@ pub(crate) struct Event {
     transition: String,
 }
 
-impl Event {
+impl<'a> Event<'a> {
     pub fn new(
+        worker: &'a Worker,
         action: &'static str,
         owner: Option<&Owner>,
         request: &str,
         transition: &str,
     ) -> Self {
         Self {
+            worker,
+            finished: false,
             action,
             start: Instant::now(),
             id: owner.map(|o| o.object_id.clone()).unwrap_or_default(),
@@ -127,11 +159,17 @@ impl Event {
         }
     }
 
-    pub fn finish<T>(&self, worker: &Worker, response: &Result<T>, success: &'static str) {
+    pub fn finish<T>(mut self, response: &Result<T>, success: &'static str) {
         let result = match response {
             Ok(_) => success,
             Err(e) => e.as_str_name().trim_start_matches("ERROR_CODE_"),
         };
+        self.finished = true;
+        self.record(result);
+    }
+
+    fn record(&self, result: &str) {
+        let worker = self.worker;
         let duration = self.start.elapsed().as_secs_f64();
         let metrics = &worker.0.metrics;
         metrics
@@ -142,12 +180,22 @@ impl Event {
             .rpc
             .with_label_values(&[self.action])
             .observe(duration);
-        if response.is_err() || !matches!(self.action, "poll" | "confirm") {
+        if result != "OK" || !matches!(self.action, "poll" | "confirm") {
             tracing::info!(
                 operation=self.action, worker_id=worker.id(), object_id=%self.id,
                 epoch=self.epoch, request_id=%self.request, transition_id=%self.transition,
                 duration_ms=duration*1000.0, result
             );
+        }
+    }
+}
+
+impl Drop for Event<'_> {
+    fn drop(&mut self) {
+        // The transport can drop the outer RPC while a dispatched job still
+        // owns the object. Losing the response says nothing about commit.
+        if !self.finished {
+            self.record("CANCELLED");
         }
     }
 }

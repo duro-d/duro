@@ -1,5 +1,7 @@
 # Исполнение объектов
 
+[Матрица FR/NFR и результаты](READINESS.md) · [Подключение внешнего хранения](INTEGRATION.md)
+
 [Эпик #4](https://github.com/duro-d/duro/issues/4) · [RFC 002](https://github.com/duro-d/duro/pull/41) · [Интерфейс с состоянием](../api/execution-state.md) · [Короткий и вычислительный профили](bench/REPORT.md)
 
 `duro-worker` обслуживает семь RPC [WorkerService](../api/proto/duro/v1/worker.proto). Нода загружает закреплённый JavaScript-пакет, последовательно выполняет вызовы объекта и передаёт изменения вместе с результатом в хранилище. Источником подтверждённых данных остаётся сервис состояния. Для самостоятельной проверки в проект входит адаптер `state-stand`. **Его данные исчезают при остановке процесса.** Граница долговечности и реализация PostgreSQL согласуются с [#5](https://github.com/duro-d/duro/issues/5) в [#2](https://github.com/duro-d/duro/issues/2).

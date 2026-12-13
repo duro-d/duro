@@ -182,8 +182,13 @@ impl Database {
             .objects
             .get_mut(&owner.object_id)
             .ok_or(Error::StaleOwner)?;
-        let result = if let Some(receipt) = o.lookup(&op)? {
-            Resolution::Completed(receipt)
+        // A fenced attempt may have lost its ID to a different operation.
+        // Only a matching receipt proves completion of this attempt. A
+        // conflict still permits an absence proof after fencing its revision.
+        let result = if let Some((original, receipt)) = o.receipts.get(op.ids().1)
+            && compare::same(original, &op)
+        {
+            Resolution::Completed(receipt.clone())
         } else {
             if o.owner() == Some(&owner) {
                 if r.expected_revision > o.revision {

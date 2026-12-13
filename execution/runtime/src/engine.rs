@@ -37,9 +37,23 @@ fn op_duro_reject(state: &mut OpState, #[string] message: &str) {
     state.borrow_mut::<Transaction>().reject(message);
 }
 
+// A detached reaction can be ahead of the bridge's await continuation in
+// the microtask queue. Check the actual return value, without running JS.
+#[op2(fast)]
+fn op_duro_pending(value: v8::Local<v8::Value>) -> bool {
+    v8::Local::<v8::Promise>::try_from(value)
+        .is_ok_and(|promise| promise.state() == v8::PromiseState::Pending)
+}
+
 deno_core::extension!(
     duro,
-    ops = [op_duro_get, op_duro_write, op_duro_abort, op_duro_reject]
+    ops = [
+        op_duro_get,
+        op_duro_write,
+        op_duro_abort,
+        op_duro_reject,
+        op_duro_pending
+    ]
 );
 
 pub(super) fn run(
@@ -48,12 +62,14 @@ pub(super) fn run(
     end: Instant,
     watchdog: &crate::Watchdog,
 ) -> Result<Option<Prepared>> {
+    let buffers = Arc::new(crate::buffers::Budget::default());
     let mut runtime = JsRuntime::try_new(RuntimeOptions {
         extensions: vec![duro::init()],
         #[cfg(duro_snapshot)]
         startup_snapshot: Some(include_bytes!(concat!(env!("OUT_DIR"), "/startup.bin"))),
         create_params: Some(
             v8::CreateParams::default()
+                .array_buffer_allocator(buffers.allocator())
                 .heap_limits(0, 64 * MIB)
                 .allow_atomics_wait(false),
         ),
@@ -109,7 +125,7 @@ pub(super) fn run(
         result
     });
     drop(guard);
-    if exhausted.load(Ordering::Acquire) {
+    if exhausted.load(Ordering::Acquire) || buffers.exceeded() {
         return Err(Error::LimitExceeded);
     }
     if validating {

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use duro_state_client::{Error, FRAME, MAX_JSON, Operation, Result, pb::*, status};
 use tokio::net::TcpListener;
-use tokio_stream::wrappers::TcpListenerStream;
+use tonic::transport::server::TcpIncoming;
 use tonic::{Request, Response, Status, transport::Server};
 use tonic_health::ServingStatus;
 use worker_service_server::{WorkerService, WorkerServiceServer};
@@ -61,8 +61,8 @@ impl Worker {
             .ok_or(Error::Unavailable)
     }
 
-    fn reply<T>(&self, event: Event, reply: Result<T>) -> Rpc<T> {
-        event.finish(self, &reply, "OK");
+    fn reply<T>(&self, event: Event<'_>, reply: Result<T>) -> Rpc<T> {
+        event.finish(&reply, "OK");
         reply.map(Response::new).map_err(status)
     }
 
@@ -169,8 +169,9 @@ impl Worker {
         listener: TcpListener,
         shutdown: impl Future<Output = ()>,
     ) -> std::result::Result<(), tonic::transport::Error> {
-        self.serve_incoming(TcpListenerStream::new(listener), shutdown)
-            .await
+        // serve_with_incoming bypasses Tonic's default TCP_NODELAY.
+        let incoming = TcpIncoming::from(listener).with_nodelay(Some(true));
+        self.serve_incoming(incoming, shutdown).await
     }
 
     /// Keep the service stack identical for TCP and isolated byte streams.
@@ -249,7 +250,7 @@ impl Worker {
 #[tonic::async_trait]
 impl WorkerService for Worker {
     async fn validate_code(&self, req: Request<ValidateCodeRequest>) -> Rpc<ValidateCodeResponse> {
-        let event = Event::new("validate", None, "", "");
+        let event = Event::new(self, "validate", None, "", "");
         let response = async {
             let end = self.deadline(&req)?;
             let pkg = req
@@ -271,6 +272,7 @@ impl WorkerService for Worker {
     ) -> Rpc<ActivateObjectResponse> {
         let r = req.get_ref();
         let event = Event::new(
+            self,
             "activate",
             r.owner.as_ref(),
             "",
@@ -306,23 +308,28 @@ impl WorkerService for Worker {
     }
 
     async fn create_object(&self, req: Request<CreateObjectRequest>) -> Rpc<CreateObjectResponse> {
-        let end = self.deadline(&req).map_err(status)?;
+        let end = self.deadline(&req);
         let r = req.into_inner();
         let event = Event::new(
+            self,
             "create",
             r.owner.as_ref(),
             r.operation.as_ref().map_or("", |o| o.request_id.as_str()),
             "",
         );
-        let out = self
-            .call(
-                r.owner.clone(),
-                r.operation.map(Operation::Create),
-                r.reservation_token,
-                end,
-            )
-            .await;
-        event.finish(self, &out, result(&out));
+        let out = match end {
+            Err(error) => Err(error),
+            Ok(end) => {
+                self.call(
+                    r.owner.clone(),
+                    r.operation.map(Operation::Create),
+                    r.reservation_token,
+                    end,
+                )
+                .await
+            }
+        };
+        event.finish(&out, result(&out));
         Ok(Response::new(CreateObjectResponse {
             owner: r.owner,
             outcome: Some(out.map_err(status)?),
@@ -330,23 +337,28 @@ impl WorkerService for Worker {
     }
 
     async fn invoke_object(&self, req: Request<InvokeObjectRequest>) -> Rpc<InvokeObjectResponse> {
-        let end = self.deadline(&req).map_err(status)?;
+        let end = self.deadline(&req);
         let r = req.into_inner();
         let event = Event::new(
+            self,
             "invoke",
             r.owner.as_ref(),
             r.operation.as_ref().map_or("", |o| o.request_id.as_str()),
             "",
         );
-        let out = self
-            .call(
-                r.owner.clone(),
-                r.operation.map(Operation::Invoke),
-                Vec::new(),
-                end,
-            )
-            .await;
-        event.finish(self, &out, result(&out));
+        let out = match end {
+            Err(error) => Err(error),
+            Ok(end) => {
+                self.call(
+                    r.owner.clone(),
+                    r.operation.map(Operation::Invoke),
+                    Vec::new(),
+                    end,
+                )
+                .await
+            }
+        };
+        event.finish(&out, result(&out));
         Ok(Response::new(InvokeObjectResponse {
             owner: r.owner,
             outcome: Some(out.map_err(status)?),
@@ -355,7 +367,7 @@ impl WorkerService for Worker {
 
     async fn drain_object(&self, req: Request<DrainObjectRequest>) -> Rpc<DrainObjectResponse> {
         let r = req.get_ref();
-        let event = Event::new("drain", r.source.as_ref(), "", &r.transition_id);
+        let event = Event::new(self, "drain", r.source.as_ref(), "", &r.transition_id);
         let response = async {
             let end = self.deadline(&req)?;
             self.drain(req.into_inner(), end).await
@@ -365,8 +377,9 @@ impl WorkerService for Worker {
     }
 
     async fn poll_worker(&self, req: Request<PollWorkerRequest>) -> Rpc<PollWorkerResponse> {
-        let event = Event::new("poll", None, "", "");
+        let event = Event::new(self, "poll", None, "", "");
         let response = (|| {
+            self.deadline(&req)?;
             let id = req.into_inner().worker_id;
             self.worker_id(&id)?;
             let waiting = self.stats().waiting;
@@ -389,8 +402,9 @@ impl WorkerService for Worker {
         req: Request<ConfirmAssignmentsRequest>,
     ) -> Rpc<ConfirmAssignmentsResponse> {
         self.reply(
-            Event::new("confirm", None, "", ""),
-            self.confirm(req.into_inner()),
+            Event::new(self, "confirm", None, "", ""),
+            self.deadline(&req)
+                .and_then(|_| self.confirm(req.into_inner())),
         )
     }
 }

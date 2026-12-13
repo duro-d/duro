@@ -1,7 +1,13 @@
+#[path = "worker/conformance.rs"]
+mod conformance;
+#[path = "worker/objects.rs"]
+mod objects;
 #[path = "worker/profiles.rs"]
 mod profiles;
 #[path = "worker/restarts.rs"]
 mod restarts;
+#[path = "worker/soak.rs"]
+mod soak;
 mod support;
 
 use std::time::{Duration, Instant};
@@ -341,6 +347,8 @@ async fn failed_js_never_publishes_kv_or_receipt() {
         case "invalid": return {hidden:()=>true};
         case "large": return "x".repeat(65537);
         case "key": await ctx.storage.put("x".repeat(257),true);
+        case "buffer": try { new Uint8Array(65 << 20); } catch {} break;
+        case "late": Promise.resolve().then(() => ctx.storage.put("late", 1)); break;
       }
     }};
     "#;
@@ -357,6 +365,8 @@ async fn failed_js_never_publishes_kv_or_receipt() {
         ("invalid", Error::InternalError),
         ("large", Error::LimitExceeded),
         ("key", Error::LimitExceeded),
+        ("buffer", Error::LimitExceeded),
+        ("late", Error::InternalError),
     ] {
         let argument = format!(r#""{mode}""#);
         let request = invoke(&owner, "again", "change", &argument);
@@ -383,6 +393,7 @@ async fn failed_js_never_publishes_kv_or_receipt() {
         );
         assert_eq!(lab.read("ok", "n").await.unwrap(), b"12");
         assert_eq!(lab.read("ok", "other").await, Err(Error::NotFound));
+        assert_eq!(lab.read("ok", "late").await, Err(Error::NotFound));
     }
     let rejected = lab
         .node
@@ -576,6 +587,12 @@ async fn a_disconnected_client_cannot_release_an_in_flight_commit() {
     pause.entered.await.unwrap();
     caller.abort();
     assert!(caller.await.unwrap_err().is_cancelled());
+    until(|| {
+        node.worker
+            .metrics()
+            .contains(r#"duro_worker_requests_total{operation="invoke",result="CANCELLED"} 1"#)
+    })
+    .await;
     let o = owner.clone();
     let n = node.clone();
     let waiting = tokio::spawn(async move { n.spend(&o, "later", 1).await });

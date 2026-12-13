@@ -1,1 +1,2 @@
 raw/*.json linguist-generated=true
+verification/** linguist-generated=true

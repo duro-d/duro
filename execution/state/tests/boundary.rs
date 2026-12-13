@@ -645,3 +645,228 @@ async fn full_snapshot_fits_in_a_single_grpc_frame() {
         Err(Error::LimitExceeded)
     );
 }
+
+#[tokio::test]
+async fn resolving_a_lost_attempt_does_not_confuse_a_different_winner() {
+    let mut lab = Lab::new().await;
+    lab.create().await;
+    let original = lab.invoke(2);
+    let mut winner = original.clone();
+    let Some(Operation::Invoke(i)) = &mut winner.operation.as_mut().unwrap().operation else {
+        panic!()
+    };
+    i.argument = Some(json(r#"{"amount":1}"#));
+    winner.changes = vec![put("remaining", "9")];
+    winner.outcome = Some(result("9"));
+    let pause = lab.stand.pause_next("id", Point::BeforeCommit);
+    let client = lab.state.clone();
+    let late = original.clone();
+    let task = tokio::spawn(async move { client.commit(late, end()).await });
+    pause.entered.await.unwrap();
+    let ack = lab.state.commit(winner.clone(), end()).await.unwrap();
+    assert_eq!(ack.applied_revision, 3);
+    for _ in 0..2 {
+        assert_eq!(
+            lab.state.resolve(resolve(&original), end()).await,
+            Ok(Lookup::Absent(()))
+        );
+        assert_eq!(
+            lab.state.resolve(resolve(&winner), end()).await,
+            Ok(Lookup::Completed(result("9")))
+        );
+    }
+    pause.resume.send(()).unwrap();
+    assert_eq!(task.await.unwrap(), Err(Error::RequestIdConflict));
+    let mut load = lab.load();
+    load.operation = original.operation;
+    assert_eq!(
+        lab.state.load(load, end()).await,
+        Err(Error::RequestIdConflict)
+    );
+    let Load::Snapshot(s) = lab.state.load(lab.load(), end()).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(s.revision, 3);
+    assert_eq!(lab.read().await.kv["remaining"], json("9"));
+}
+
+#[tokio::test]
+async fn expiry_and_controller_rollover_during_activation_require_a_new_target() {
+    use fence_transfer_request::Authority;
+    let mut lab = Lab::new().await;
+    lab.create().await;
+    let begin = BeginTransferRequest {
+        controller_term: 1,
+        object_id: "id".into(),
+        transition_id: "one".into(),
+        source: Some(lab.owner.clone()),
+        target_worker_id: "B".into(),
+        ..Default::default()
+    };
+    let t = lab
+        .placement
+        .begin_transfer(begin.clone())
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        lab.placement
+            .begin_transfer(begin)
+            .await
+            .unwrap()
+            .into_inner(),
+        t
+    );
+    let fence = FenceTransferRequest {
+        controller_term: 1,
+        source: Some(lab.owner.clone()),
+        transition_id: "one".into(),
+        authority: Some(Authority::DrainAcknowledged(())),
+    };
+    let b = lab
+        .placement
+        .fence_transfer(fence.clone())
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        lab.placement
+            .fence_transfer(fence.clone())
+            .await
+            .unwrap()
+            .into_inner(),
+        b
+    );
+    let b = b.transfer.unwrap().target.unwrap().owner.unwrap();
+    lab.placement
+        .register_controller_term(RegisterControllerTermRequest { controller_term: 2 })
+        .await
+        .unwrap();
+    assert_eq!(
+        classify(&lab.placement.fence_transfer(fence).await.unwrap_err()),
+        Error::StaleController
+    );
+    let replace = BeginTransferRequest {
+        controller_term: 2,
+        object_id: "id".into(),
+        transition_id: "two".into(),
+        source: Some(b.clone()),
+        target_worker_id: "C".into(),
+        replaces_transition_id: Some("one".into()),
+    };
+    assert_eq!(
+        classify(
+            &lab.placement
+                .begin_transfer(replace.clone())
+                .await
+                .unwrap_err()
+        ),
+        Error::StaleOwner
+    );
+    lab.stand.expire("id");
+    let late = FinishTransferRequest {
+        controller_term: 2,
+        transition_id: "one".into(),
+        activated_owner: Some(b.clone()),
+    };
+    assert_eq!(
+        classify(
+            &lab.placement
+                .finish_transfer(late.clone())
+                .await
+                .unwrap_err()
+        ),
+        Error::StaleOwner
+    );
+    let mut wrong = replace.clone();
+    wrong.replaces_transition_id = Some("bogus".into());
+    assert_eq!(
+        classify(&lab.placement.begin_transfer(wrong).await.unwrap_err()),
+        Error::StaleOwner
+    );
+    let t = lab
+        .placement
+        .begin_transfer(replace)
+        .await
+        .unwrap()
+        .into_inner()
+        .transfer
+        .unwrap();
+    assert_eq!(t.phase(), TransferPhase::Activating);
+    let c = t.target.unwrap().owner.unwrap();
+    assert!(c.epoch > b.epoch);
+    assert_eq!(
+        classify(&lab.placement.finish_transfer(late).await.unwrap_err()),
+        Error::StaleOwner
+    );
+    let mut load = lab.load();
+    load.owner = Some(c.clone());
+    load.transition_id = "two".into();
+    let Load::Snapshot(s) = lab.state.load(load, end()).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(s.data.unwrap().kv["remaining"], json("10"));
+    for _ in 0..2 {
+        lab.placement
+            .finish_transfer(FinishTransferRequest {
+                controller_term: 2,
+                transition_id: "two".into(),
+                activated_owner: Some(c.clone()),
+            })
+            .await
+            .unwrap();
+    }
+    let mut old = lab.invoke(1);
+    old.owner = Some(b);
+    assert_eq!(lab.state.commit(old, end()).await, Err(Error::StaleOwner));
+    let mut good = lab.invoke(s.revision);
+    good.owner = Some(c);
+    lab.state.commit(good, end()).await.unwrap();
+    assert_eq!(lab.read().await.kv["remaining"], json("3"));
+}
+
+#[tokio::test]
+async fn both_kv_and_receipt_cross_the_commit_boundary_together() {
+    for point in [Point::BeforeCommit, Point::AfterCommit] {
+        let mut lab = Lab::new().await;
+        lab.create().await;
+        let cmd = lab.invoke(2);
+        let op = cmd.operation.clone().unwrap();
+        let pause = lab.stand.pause_next("id", point);
+        let client = lab.state.clone();
+        let task = tokio::spawn(async move { client.commit(cmd, end()).await });
+        pause.entered.await.unwrap();
+        let data = lab.read().await.kv;
+        let receipt = lab
+            .placement
+            .lookup_operation(op.clone())
+            .await
+            .unwrap()
+            .into_inner()
+            .observation
+            .unwrap();
+        if point == Point::BeforeCommit {
+            assert_eq!(data["remaining"], json("10"));
+            assert_eq!(data["missing"], json("null"));
+            assert_eq!(receipt, Lookup::Absent(()));
+        } else {
+            assert_eq!(data["remaining"], json("3"));
+            assert!(!data.contains_key("missing"));
+            assert_eq!(receipt, Lookup::Completed(result("3")));
+        }
+        pause.resume.send(()).unwrap();
+        task.await.unwrap().unwrap();
+        let data = lab.read().await.kv;
+        assert_eq!(data["remaining"], json("3"));
+        assert!(!data.contains_key("missing"));
+        assert_eq!(
+            lab.placement
+                .lookup_operation(op)
+                .await
+                .unwrap()
+                .into_inner()
+                .observation,
+            Some(Lookup::Completed(result("3")))
+        );
+    }
+}

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use prost_types::Timestamp;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tonic::{Response, Status};
 
 use crate::{Error, Operation, Result, pb::*, status};
@@ -40,7 +40,7 @@ impl Stand {
     pub fn new(lease: Duration) -> Self {
         Self(Arc::new(Mutex::new(Database {
             ttl: lease,
-            confirmed: true,
+            confirmed: watch::channel(true).0,
             resolvable: true,
             ..Default::default()
         })))
@@ -48,7 +48,7 @@ impl Stand {
 
     /// Simulate primary failover without proof of a confirmed boundary.
     pub fn set_confirmed(&self, value: bool) {
-        self.0.lock().unwrap().confirmed = value;
+        self.0.lock().unwrap().confirmed.send_replace(value);
     }
 
     /// Fail only ResolveCommit to observe the worker's per-object barrier.
@@ -86,7 +86,7 @@ impl Stand {
 
     fn transaction<T>(&self, f: impl FnOnce(&mut Database) -> Result<T>) -> Rpc<T> {
         let mut db = self.0.lock().unwrap();
-        if !db.confirmed {
+        if !*db.confirmed.borrow() {
             return Err(status(Error::Unavailable));
         }
         f(&mut db).map(Response::new).map_err(status)
@@ -96,7 +96,7 @@ impl Stand {
 #[derive(Default)]
 struct Database {
     ttl: Duration,
-    confirmed: bool,
+    confirmed: watch::Sender<bool>,
     resolvable: bool,
     term: u64,
     packages: HashMap<(String, String), CodePackage>,
@@ -209,7 +209,7 @@ impl Stand {
         self.server()
             .await
             .serve_with_incoming_shutdown(
-                tokio_stream::wrappers::TcpListenerStream::new(listener),
+                tonic::transport::server::TcpIncoming::from(listener).with_nodelay(Some(true)),
                 shutdown,
             )
             .await
@@ -230,8 +230,34 @@ impl Stand {
         use placement_service_server::PlacementServiceServer as Placement;
 
         let (reporter, health) = tonic_health::server::health_reporter();
-        reporter.set_serving::<Execution<Self>>().await;
-        reporter.set_serving::<Placement<Self>>().await;
+        let mut confirmed = self.0.lock().unwrap().confirmed.subscribe();
+        // Reflect the same boundary that gates reads, commits and transfers.
+        // Set the initial status before accepting connections, even on IPC.
+        let report = move |ready: bool| {
+            let reporter = reporter.clone();
+            async move {
+                let status = if ready {
+                    tonic_health::ServingStatus::Serving
+                } else {
+                    tonic_health::ServingStatus::NotServing
+                };
+                for name in [
+                    "",
+                    "duro.v1.ExecutionStateService",
+                    "duro.v1.PlacementService",
+                ] {
+                    reporter.set_service_status(name, status).await;
+                }
+            }
+        };
+        let initial = *confirmed.borrow_and_update();
+        report(initial).await;
+        tokio::spawn(async move {
+            while confirmed.changed().await.is_ok() {
+                let ready = *confirmed.borrow_and_update();
+                report(ready).await;
+            }
+        });
         tonic::transport::Server::builder()
             .add_service(health)
             .add_service(
