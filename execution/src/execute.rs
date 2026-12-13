@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use duro_runtime::{Call, Package, Prepared, Program, Snapshot};
-use duro_state_client::{Error, Operation, Result, check_outcome, pb::*};
+use duro_state_client::{Error, Operation, Result, check_json, check_outcome, pb::*};
 use load_execution_response::Observation as Load;
 use lookup_operation_response::Observation as Resolution;
 use operation_result::Outcome;
@@ -70,6 +70,9 @@ fn decode(data: ReadObjectResponse) -> Result<Arc<Snapshot>> {
         .kv
         .into_iter()
         .map(|(key, value)| {
+            // A corrupted snapshot must not be reinterpreted by JSON.parse
+            // (e.g. duplicate names silently taking the last value).
+            check_json(&value.utf8).map_err(|_| Error::Unavailable)?;
             let json = String::from_utf8(value.utf8).map_err(|_| Error::Unavailable)?;
             Ok((key, json))
         })
@@ -131,7 +134,12 @@ impl Worker {
             .loaded
             .with_label_values(&["code"])
             .inc_by(pkg.bundle.len() as f64);
-        let (key, program) = self.validate(pkg, end).await?;
+        // This is a package already accepted by registration. Corrupt
+        // persisted data is a service failure, not a bad client invocation.
+        let (key, program) = self.validate(pkg, end).await.map_err(|error| match error {
+            Error::InvalidArgument | Error::LimitExceeded => Error::Unavailable,
+            other => other,
+        })?;
         self.0.programs.lock().unwrap().put(key, program.clone());
         Ok(program)
     }
@@ -381,5 +389,25 @@ impl Worker {
             .unwrap()
             .settle(&pending, Some(&outcome));
         Ok(outcome)
+    }
+}
+
+#[test]
+fn ambiguous_json_from_storage_never_enters_a_snapshot_or_receipt() {
+    for utf8 in [
+        vec![0xff],
+        br#"{"x":1,"\u0078":2}"#.to_vec(),
+        br#""\uD800""#.to_vec(),
+        b"true null".to_vec(),
+    ] {
+        let value = JsonValue { utf8 };
+        let snapshot = ReadObjectResponse {
+            kv: [("k".into(), value.clone())].into(),
+        };
+        assert_eq!(decode(snapshot).unwrap_err(), Error::Unavailable);
+        let outcome = OperationResult {
+            outcome: Some(Outcome::Result(value)),
+        };
+        assert_eq!(receipt(&outcome), Err(Error::Unavailable));
     }
 }
