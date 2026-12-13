@@ -45,6 +45,8 @@ deno_core::extension!(
 pub(super) fn run(code: &Program, call: Option<Call>, end: Instant) -> Result<Option<Prepared>> {
     let mut runtime = JsRuntime::try_new(RuntimeOptions {
         extensions: vec![duro::init()],
+        #[cfg(duro_snapshot)]
+        startup_snapshot: Some(include_bytes!(concat!(env!("OUT_DIR"), "/startup.bin"))),
         create_params: Some(
             v8::CreateParams::default()
                 .heap_limits(0, 64 * MIB)
