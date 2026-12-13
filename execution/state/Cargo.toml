@@ -6,11 +6,12 @@ rust-version = "1.98"
 publish = false
 
 [features]
-stand = ["dep:hyper-util", "dep:num-bigint", "dep:sha2", "dep:tokio-stream", "dep:tower"]
+stand = ["dep:hyper-util", "dep:json-syntax", "dep:num-bigint", "dep:sha2", "dep:tokio-stream", "dep:tower"]
 
 [dependencies]
 hyper-util = { version = "0.1", features = ["tokio"], optional = true }
-json-syntax = { version = "0.13.1", default-features = false }
+json-syntax = { version = "0.13.1", default-features = false, optional = true }
+serde_json = { version = "1", features = ["raw_value"] }
 num-bigint = { version = "0.4", optional = true }
 prost = "0.14"
 prost-types = "0.14"

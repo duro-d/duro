@@ -1,4 +1,6 @@
-use json_syntax::{JsonParse, JsonValue};
+use std::collections::HashSet;
+
+use serde_json::{Deserializer, value::RawValue};
 
 use crate::{
     Error, MAX_JSON, Operation, Result,
@@ -7,22 +9,39 @@ use crate::{
 
 pub fn check_json(raw: &[u8]) -> Result<()> {
     let text = std::str::from_utf8(raw).map_err(|_| Error::InvalidArgument)?;
-    let (value, _) = JsonValue::parse_str(text).map_err(|_| Error::InvalidArgument)?;
-    // Walk iteratively. Repeated keys are ambiguous even if the values match.
-    let mut stack = vec![value];
-    let mut duplicate = false;
-    while let Some(node) = stack.pop() {
-        match node {
-            JsonValue::Array(items) => stack.extend(items),
-            JsonValue::Object(map) => {
-                duplicate |= map.iter().any(|(key, _)| map.get_unique(key).is_err());
-                stack.extend(map.into_iter().map(|(_, value)| value));
+    // RawValue validates the whole grammar iteratively, without rounding
+    // numbers or building a recursive value that can overflow on error/drop.
+    let json: &RawValue = serde_json::from_str(text).map_err(|_| Error::InvalidArgument)?;
+    let mut input = json.get();
+    let mut objects = Vec::new();
+    // Only strings and object boundaries need a second pass. Decode each
+    // string with serde_json, so escaped quotes/braces never alter the stack
+    // and equivalent escaped keys collide. Also reject unpaired surrogates.
+    while let Some(pos) = input.find(['{', '}', '"']) {
+        let start = &input[pos..];
+        input = &start[1..];
+        match start.as_bytes()[0] {
+            b'{' => objects.push(HashSet::new()),
+            b'}' => {
+                objects.pop().ok_or(Error::InvalidArgument)?;
             }
-            _ => {}
+            _ => {
+                let mut stream = Deserializer::from_str(start).into_iter::<String>();
+                let value = stream
+                    .next()
+                    .and_then(|v| v.ok())
+                    .ok_or(Error::InvalidArgument)?;
+                input = start[stream.byte_offset()..].trim_ascii_start();
+                if input.starts_with(':')
+                    && !objects
+                        .last_mut()
+                        .ok_or(Error::InvalidArgument)?
+                        .insert(value)
+                {
+                    return Err(Error::InvalidArgument);
+                }
+            }
         }
-    }
-    if duplicate {
-        return Err(Error::InvalidArgument);
     }
     Ok(())
 }
@@ -90,5 +109,37 @@ fn json_is_not_coerced_to_a_number_or_a_map() {
     }
     for invalid in [r#"{"x":[{"a":1,"\u0061":2}]}"#, "", "null true", "{", "NaN"] {
         assert_eq!(check_json(invalid.as_bytes()), Err(Error::InvalidArgument));
+    }
+}
+
+#[test]
+fn malformed_deep_parameters_return_an_error() {
+    let value = format!("{}1{}", "[".repeat(32_000), "]".repeat(32_000));
+    assert_eq!(check_json(value.as_bytes()), Ok(()));
+    for raw in [format!("{value}x"), format!(r#"[{value},"\uD800"]"#)] {
+        assert_eq!(check_json(raw.as_bytes()), Err(Error::InvalidArgument));
+    }
+}
+
+#[test]
+fn string_boundaries_and_keys_are_checked_per_object() {
+    for s in [
+        r#"{"\"{":"\uD834\uDD1E","a":{"a":[{"a":1}, {"a":2}]}}"#,
+        r#"{"\\u0061":null,"a":"\"}]:{\""}"#,
+        r#"[123e10000000000, {"": null}, "{}"]"#,
+    ] {
+        assert_eq!(check_json(s.as_bytes()), Ok(()), "{s}");
+    }
+    for s in [
+        r#"{"k":[],"k" :true}"#,
+        r#"{"𝄞":"ok","\uD834\uDD1E":0}"#,
+        r#"{"a":[null,{"k":true, "k" :false}]}"#,
+        r#""\uD834""#,
+        r#"{"\uDD1E":123}"#,
+        "[1,]",
+        "[1} ",
+        "true false",
+    ] {
+        assert_eq!(check_json(s.as_bytes()), Err(Error::InvalidArgument), "{s}");
     }
 }
