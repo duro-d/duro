@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+package duro.v1;
+
+import "duro/v1/common.proto";
+import "duro/v1/placement.proto";
+
+option go_package = "github.com/duro-d/duro/api/gen/go/duro/v1;durov1";
+
+// Storage serves workers from one confirmed boundary. All RPCs inherit the
+// remaining deadline. Unknown durability (including during failover) is
+// UNAVAILABLE. Use duro.v1.ErrorDetail in google.rpc.Status for failures.
+service ExecutionStateService {
+  // For activation, omit operation and match the reservation, active owner
+  // or exact transfer target and transition_id. Never activate a draining
+  // source. For execution check the live, routable owner or create token,
+  // then compare kind and all parameters at (object_id, request_id).
+  // Return a durable repeat before starting JS, REQUEST_ID_CONFLICT for
+  // different parameters or a confirmed snapshot for a new operation.
+  rpc LoadExecution(LoadExecutionRequest) returns (LoadExecutionResponse);
+
+  // Fetch the immutable package for exactly this type, version and digest.
+  rpc LoadPackage(LoadPackageRequest) returns (LoadPackageResponse);
+
+  // Serialize with resolve, abandonment and fencing. Atomically recheck
+  // deduplication, owner, lease on the storage clock, phase, reservation,
+  // pinned code, revision and limits. Write KV and receipt together and
+  // advance revision even on no writes. Rejection saves only a receipt
+  // (no object for rejected init). Reply only after durable confirmation.
+  rpc CommitExecution(CommitExecutionRequest) returns (CommitExecutionResponse);
+
+  // After an ambiguous commit, return a durable receipt or prove absence
+  // AND prevent any future commit for (owner, expected_revision). Advance
+  // that revision if still current. Never fence a newer revision or owner.
+  // Idempotent. A plain LookupOperation(absent) is insufficient.
+  rpc ResolveCommit(ResolveCommitRequest) returns (ResolveCommitResponse);
+
+  // Match persisted source and transition before closing admission.
+  // A retry can read the same transfer after the source was fenced.
+  rpc CheckDrain(CheckDrainRequest) returns (CheckDrainResponse);
+}
+
+message LoadExecutionRequest {
+  Owner owner = 1;
+  string transition_id = 2;
+  LookupOperationRequest operation = 3;
+  bytes reservation_token = 4;
+  uint64 cached_revision = 5;
+}
+
+message ExecutionSnapshot {
+  Owner owner = 1;
+  CodeRef code = 2;
+  // Positive, strictly increasing within this owner. Never wrap or reuse.
+  uint64 revision = 3;
+  bool reserved = 4;
+  // Omit only on an exact cache hit for this owner and revision.
+  // An empty KV or create reservation has a present, empty snapshot.
+  ReadObjectResponse data = 5;
+}
+
+message LoadExecutionResponse {
+  oneof observation {
+    ExecutionSnapshot snapshot = 1;
+    OperationResult completed = 2;
+  }
+}
+
+message LoadPackageRequest {
+  CodeRef code = 1;
+}
+
+message LoadPackageResponse {
+  CodePackage code_package = 1;
+}
+
+message KeyChange {
+  string key = 1;
+  // Missing means delete. A present JSON null is a put.
+  JsonValue value = 2;
+}
+
+message CommitExecutionRequest {
+  Owner owner = 1;
+  LookupOperationRequest operation = 2;
+  bytes reservation_token = 3;
+  CodeRef code = 4;
+  uint64 expected_revision = 5;
+  repeated KeyChange changes = 6;
+  OperationResult outcome = 7;
+}
+
+message CommitExecutionResponse {
+  OperationResult outcome = 1;
+  // Zero for an existing receipt. Only the successful writer may install
+  // its proposed changes in the local cache at the returned revision.
+  uint64 applied_revision = 2;
+}
+
+message ResolveCommitRequest {
+  Owner owner = 1;
+  LookupOperationRequest operation = 2;
+  uint64 expected_revision = 3;
+}
+
+message ResolveCommitResponse {
+  LookupOperationResponse resolution = 1;
+}
+
+message CheckDrainRequest {
+  Owner source = 1;
+  string transition_id = 2;
+}
+
+message CheckDrainResponse {
+  PlacementTransfer transfer = 1;
+}
