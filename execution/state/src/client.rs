@@ -122,9 +122,11 @@ impl Client {
             || t.transition_id != transition_id
             || t.object_id != source.object_id
             || t.target_worker_id.is_empty()
-            || t.phase() == TransferPhase::Unspecified
         {
             return Err(Error::StaleOwner);
+        }
+        if !consistent_transfer(&t, &source) {
+            return Err(Error::Unavailable);
         }
         Ok(t)
     }
@@ -156,4 +158,66 @@ async fn a_late_ready_future_does_not_extend_the_rpc_deadline() {
         })
         .await;
     assert_eq!(result, Err(Error::Unavailable));
+}
+
+// Only DRAINING precedes the target grant. A malformed record cannot
+// authorize closing local admission, even when the source ID matches.
+fn consistent_transfer(t: &PlacementTransfer, source: &Owner) -> bool {
+    if t.source
+        .as_ref()
+        .and_then(|lease| lease.lease_until)
+        .is_none()
+    {
+        return false;
+    }
+    match t.phase() {
+        TransferPhase::Draining => t.target.is_none(),
+        TransferPhase::Activating | TransferPhase::Complete => {
+            t.target.as_ref().is_some_and(|lease| {
+                lease.lease_until.is_some()
+                    && lease.owner.as_ref().is_some_and(|o| {
+                        o.object_id == source.object_id
+                            && o.worker_id == t.target_worker_id
+                            && o.epoch > source.epoch
+                    })
+            })
+        }
+        TransferPhase::Unspecified => false,
+    }
+}
+
+#[test]
+fn drain_requires_a_consistent_grant_for_the_recorded_phase() {
+    let source = Owner {
+        object_id: "id".into(),
+        worker_id: "a".into(),
+        epoch: 1,
+    };
+    let mut t = PlacementTransfer {
+        source: Some(OwnerLease {
+            owner: Some(source.clone()),
+            lease_until: Some(Default::default()),
+        }),
+        target_worker_id: "b".into(),
+        phase: TransferPhase::Draining as i32,
+        ..Default::default()
+    };
+    assert!(consistent_transfer(&t, &source));
+    t.phase = TransferPhase::Activating as i32;
+    assert!(!consistent_transfer(&t, &source));
+    t.target = Some(OwnerLease {
+        owner: Some(Owner {
+            worker_id: "b".into(),
+            ..source.clone()
+        }),
+        lease_until: Some(Default::default()),
+    });
+    assert!(!consistent_transfer(&t, &source));
+    t.target.as_mut().unwrap().owner.as_mut().unwrap().epoch = 2;
+    assert!(consistent_transfer(&t, &source));
+    t.phase = TransferPhase::Complete as i32;
+    t.target_worker_id = "other".into();
+    assert!(!consistent_transfer(&t, &source));
+    t.phase = TransferPhase::Draining as i32;
+    assert!(!consistent_transfer(&t, &source));
 }
