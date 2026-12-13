@@ -45,11 +45,15 @@ jobs:
       - name: Annotate Cargo failures
         if: failure()
         run: |
-          if test -f "$RUNNER_TEMP/cargo.log"; then
-            tail -40 "$RUNNER_TEMP/cargo.log" | cut -c1-300 | while IFS= read -r line; do
-              if test -n "$line"; then printf '::error::%s\n' "${line//%/%25}"; fi
-            done
-          fi
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          log = Path(os.environ["RUNNER_TEMP"]) / "cargo.log"
+          if log.exists():
+              lines = log.read_text(errors="replace").splitlines()
+              tail = "\n".join(line[:500] for line in lines[-50:])
+              print("::error::" + tail.replace("%", "%25").replace("\n", "%0A"))
+          PY
       - run: python3 bench/report.py bench/raw
       - name: Check Grafana queries and Prometheus configuration
         run: |
