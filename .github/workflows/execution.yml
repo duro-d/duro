@@ -69,12 +69,34 @@ jobs:
             prometheus check config /etc/prometheus/prometheus.yml
           docker compose run --rm --no-deps -T --entrypoint /bin/promtool \
             -v "$RUNNER_TEMP/worker-rules.yml:/rules.yml:ro" prometheus check rules /rules.yml
-      - name: Test two workers behind the Go gateway
-        run: |
-          python3 e2e/router.py --policy hrw --observe --artifacts results/observed
-          python3 e2e/router.py --policy load
+      - name: Test the Go gateway with HRW
+        shell: bash
+        run: python3 e2e/router.py --policy hrw 2>&1 | tee "$RUNNER_TEMP/gateway.log"
+      - name: Test the Go gateway with load-aware placement
+        shell: bash
+        run: python3 e2e/router.py --policy load 2>&1 | tee "$RUNNER_TEMP/gateway.log"
       - name: Verify the external gRPC contract and both gateway policies
-        run: python3 e2e/external.py --policy hrw --policy load
+        shell: bash
+        run: python3 e2e/external.py --policy hrw --policy load 2>&1 | tee "$RUNNER_TEMP/gateway.log"
+      - name: Check discovery and live Grafana queries
+        shell: bash
+        run: python3 e2e/router.py --policy hrw --observe --artifacts results/observed 2>&1 | tee "$RUNNER_TEMP/gateway.log"
+      - name: Annotate gateway failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          log = Path(os.environ["RUNNER_TEMP"]) / "gateway.log"
+          if log.exists():
+              lines = log.read_text(errors="replace").splitlines()
+              frames = [line.strip() for line in lines if re.match(r'  File ".*[.]py", line [0-9]+', line)]
+              errors = [line.split(":")[0] for line in lines if re.match(r'[A-Za-z.]+Error(:|$)', line)]
+              stages = re.findall(r'"scenario": "([a-zA-Z, ]+)"', "\n".join(lines))
+              last = stages[-1] if stages else "startup"
+              trace = " -> ".join(frames[-10:] + errors[-2:]).replace("%", "%25")
+              print(f"::error::Gateway failed after {last}. {trace}")
+          PY
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

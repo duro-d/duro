@@ -76,19 +76,26 @@ class Observer:
                                     datasource=panel["datasource"], intervalMs=2000, maxDataPoints=120,
                                     instant=False, range=True))
         assert [q["expr"] for q in queries] == [t["expr"] for p in original["panels"] for t in p["targets"]]
-        now = int(time.time() * 1000)
-        data = expect(request(self.grafana + "/api/ds/query",
-                              dict(queries=queries, **{"from": str(now-60000), "to": str(now)})))
-        counts = {}
-        for q in queries:
-            result = data["results"][q["refId"]]
-            assert not result.get("error"), result
-            # Histogram quantiles may be undefined before the first event.
-            values = [v for frame in result.get("frames", [])
-                      for series in frame["data"]["values"][1:] for v in series
-                      if isinstance(v, (int, float)) and math.isfinite(v)]
-            assert values, q
-            counts[q["refId"]] = len(values)
+        # Grafana aligns range queries to the step. The newest scrape can
+        # be outside that range even if an instant query already sees it.
+        def finite_counts():
+            now = int(time.time() * 1000)
+            data = expect(request(self.grafana + "/api/ds/query",
+                                  dict(queries=queries, **{"from": str(now-60000), "to": str(now)})))
+            counts = {}
+            for q in queries:
+                result = data["results"][q["refId"]]
+                assert not result.get("error"), result
+                # Histogram quantiles may be undefined before the first event.
+                values = [v for frame in result.get("frames", [])
+                          for series in frame["data"]["values"][1:] for v in series
+                          if isinstance(v, (int, float)) and math.isfinite(v)]
+                if not values:
+                    return None
+                counts[q["refId"]] = len(values)
+            return counts
+
+        counts = eventually(finite_counts, timeout=15)
         report = {"uid": dashboard["uid"], "targets": len(self.addresses),
                   "panels": len(dashboard["panels"]), "finite_values": counts}
         (logs / "dashboard.json").write_text(json.dumps(report, indent=2) + "\n")
