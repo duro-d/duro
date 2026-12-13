@@ -1,3 +1,5 @@
+#[path = "worker/profiles.rs"]
+mod profiles;
 #[path = "worker/restarts.rs"]
 mod restarts;
 mod support;
