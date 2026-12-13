@@ -514,6 +514,7 @@ name = "duro-runtime"
 version = "0.1.0"
 dependencies = [
  "deno_core",
+ "libc",
  "serde_json",
  "sha2",
  "tokio",
