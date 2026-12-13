@@ -6,7 +6,11 @@
           op_duro_reject: reject } = Deno.core.ops;
   for (const name of ["Deno", "__bootstrap", "console", "queueMicrotask",
                       "WebAssembly", "SharedArrayBuffer", "Atomics"]) {
-    if (!Reflect.deleteProperty(globalThis, name)) throw Error("unsafe global");
+    // A snapshot can have a Deno wrapper shadowing a native V8 binding.
+    for (let i = 0; i < 2 && name in globalThis; i++) {
+      if (!Reflect.deleteProperty(globalThis, name)) throw Error("unsafe global");
+    }
+    if (name in globalThis) throw Error("unsafe global");
   }
   const { parse, stringify } = JSON;
   const { freeze, getPrototypeOf, getOwnPropertyDescriptor: descriptor } = Object;
