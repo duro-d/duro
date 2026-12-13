@@ -171,3 +171,45 @@ async fn main() {
         std::process::exit(1);
     }
 }
+
+#[tokio::test]
+async fn http_probes_follow_readiness_without_disabling_diagnostics() {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
+    use tower::ServiceExt;
+    let worker = Worker::new(
+        Endpoint::from_static("http://stand").connect_lazy(),
+        Config::default(),
+    )
+    .unwrap();
+    let app = probes(worker.clone());
+    let get = |path| {
+        app.clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+    };
+    for (ready, status) in [
+        (false, StatusCode::SERVICE_UNAVAILABLE),
+        (true, StatusCode::OK),
+        (false, StatusCode::SERVICE_UNAVAILABLE),
+    ] {
+        worker.set_ready(ready);
+        assert_eq!(get("/healthz").await.unwrap().status(), StatusCode::OK);
+        assert_eq!(get("/readyz").await.unwrap().status(), status);
+        let res = get("/metrics").await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()[header::CONTENT_TYPE],
+            "text/plain; version=0.0.4; charset=utf-8"
+        );
+        let text = to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let metrics = std::str::from_utf8(&text).unwrap();
+        assert!(metrics.contains(&format!(
+            r#"duro_worker_current{{kind="ready"}} {}"#,
+            u8::from(ready)
+        )));
+        assert!(!metrics.contains(worker.id()));
+    }
+    assert_eq!(get("/").await.unwrap().status(), StatusCode::NOT_FOUND);
+}
