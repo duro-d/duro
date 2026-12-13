@@ -1,6 +1,9 @@
 //! A single isolated JS invocation prepares data. Only the caller can commit it.
 mod engine;
 mod storage;
+mod watchdog;
+
+use watchdog::Watchdog;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -157,6 +160,7 @@ pub enum Prepared {
 #[derive(Clone)]
 pub struct Runtime {
     capacity: Arc<Semaphore>,
+    watchdog: Arc<Watchdog>,
     budget: Duration,
 }
 
@@ -173,6 +177,7 @@ impl Runtime {
         deno_core::JsRuntime::init_platform(None);
         Ok(Self {
             capacity: Arc::new(Semaphore::new(slots)),
+            watchdog: Arc::new(Watchdog::new()?),
             budget,
         })
     }
@@ -182,9 +187,9 @@ impl Runtime {
     }
 
     pub async fn validate(&self, package: Package, deadline: Instant) -> Result<Arc<Program>> {
-        self.isolate(deadline, move |end| {
+        self.isolate(deadline, move |end, watchdog| {
             let code = package.check(end)?;
-            engine::run(&code, None, end)?;
+            engine::run(&code, None, end, watchdog)?;
             Ok(Arc::new(code))
         })
         .await
@@ -209,10 +214,10 @@ impl Runtime {
         {
             return Err(Error::NotFound);
         }
-        self.isolate(deadline, move |end| {
+        self.isolate(deadline, move |end, watchdog| {
             serde_json::from_str::<&RawValue>(&call.argument)
                 .map_err(|_| Error::InvalidArgument)?;
-            engine::run(&code, Some(call), end)?.ok_or(Error::Internal)
+            engine::run(&code, Some(call), end, watchdog)?.ok_or(Error::Internal)
         })
         .await
     }
@@ -220,7 +225,7 @@ impl Runtime {
     async fn isolate<T: Send + 'static>(
         &self,
         deadline: Instant,
-        work: impl FnOnce(Instant) -> Result<T> + Send + 'static,
+        work: impl FnOnce(Instant, &Watchdog) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let permit = self
             .capacity
@@ -228,6 +233,7 @@ impl Runtime {
             .try_acquire_owned()
             .map_err(|_| Error::Overloaded)?;
         let budget = self.budget;
+        let watchdog = self.watchdog.clone();
         tokio::task::spawn_blocking(move || {
             let _slot = permit;
             let start = Instant::now();
@@ -235,7 +241,7 @@ impl Runtime {
                 return Err(Error::Deadline);
             }
             let end = deadline.min(start + budget);
-            let result = work(end);
+            let result = work(end, &watchdog);
             // The watchdog could run late. A result returned after the time
             // boundary must never be handed to the storage client.
             if Instant::now() >= end || matches!(result, Err(Error::Timeout)) {
