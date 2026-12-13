@@ -521,6 +521,50 @@ async fn primary_loss_cannot_turn_an_unconfirmed_write_into_success() {
 }
 
 #[tokio::test]
+async fn wire_deadline_during_commit_does_not_confirm_a_handler_timeout() {
+    for point in [Point::BeforeCommit, Point::AfterCommit] {
+        let lab = Lab::new(Config::default()).await;
+        let node = &lab.node;
+        let owner = lab.create_quota("wire").await;
+        let pause = lab.stand.pause_next("wire", point);
+        let mut rpc = node.rpc.clone();
+        let mut call = tonic::Request::new(invoke(&owner, "pay", "spend", r#"{"amount":3}"#));
+        call.set_timeout(Duration::from_millis(500));
+        let caller = tokio::spawn(async move { rpc.invoke_object(call).await });
+        tokio::time::timeout(Duration::from_secs(3), pause.entered)
+            .await
+            .unwrap()
+            .unwrap();
+        let status = caller.await.unwrap().unwrap_err();
+        assert_eq!(classify(&status), Error::Unavailable);
+        until(|| node.worker.stats().running == 0).await;
+        assert_eq!(
+            lab.remaining("wire").await,
+            if point == Point::AfterCommit { 7 } else { 10 }
+        );
+        assert!(
+            node.confirm(std::slice::from_ref(&owner))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        // Resolve against the confirmed revision before releasing a late
+        // server attempt (which may already have observed cancellation).
+        assert_eq!(
+            node.spend(&owner, "pay", 3).await,
+            Ok(ok(r#"{"remaining":7}"#))
+        );
+        let _ = pause.resume.send(());
+        assert_eq!(
+            node.spend(&owner, "other", 2).await,
+            Ok(ok(r#"{"remaining":5}"#))
+        );
+        assert_eq!(lab.remaining("wire").await, 5);
+    }
+}
+
+#[tokio::test]
 async fn a_disconnected_client_cannot_release_an_in_flight_commit() {
     let lab = Lab::new(Config::default()).await;
     let owner = lab.create_quota("q").await;
