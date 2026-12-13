@@ -385,6 +385,11 @@ async fn a_disconnected_client_cannot_release_an_in_flight_commit() {
     until(|| node.worker.stats().waiting == 1).await;
     assert_eq!(lab.remaining("q").await, 10);
     assert_eq!(node.worker.stats().running, 1);
+    // A normal commit may span a lease renewal tick, even after disconnect.
+    assert_eq!(
+        node.confirm(std::slice::from_ref(&owner)).await,
+        Ok(vec![owner.clone()])
+    );
     pause.resume.send(()).unwrap();
     assert_eq!(waiting.await.unwrap(), Ok(ok(r#"{"remaining":6}"#)));
     assert_eq!(

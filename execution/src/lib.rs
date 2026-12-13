@@ -180,11 +180,15 @@ impl Worker {
         self.0.load.sample(self.stats().waiting);
         let work = self.0.registry.lock().unwrap().maintain(Instant::now());
         let end = Instant::now() + Duration::from_secs(1);
+        let mut resolvers = tokio::task::JoinSet::new();
         for pending in work {
-            if Instant::now() >= end {
-                break;
+            let node = self.clone();
+            resolvers.spawn(async move { node.resolve(pending, end).await });
+        }
+        while let Some(task) = resolvers.join_next().await {
+            if let Err(error) = task {
+                tracing::error!(operation = "resolve", %error);
             }
-            let _ = self.resolve(pending, end).await;
         }
     }
 }

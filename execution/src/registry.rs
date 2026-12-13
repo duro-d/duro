@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -6,6 +6,11 @@ use duro_scheduler::Scheduler;
 use duro_state_client::{Error, Operation, Result, pb::*};
 use prost::Message;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+const RETRY: Duration = Duration::from_secs(2);
+const IDLE: Duration = Duration::from_secs(90);
+const RESOLVERS: usize = 16;
+const SWEEP: usize = 4096;
 
 /// An entry outlives both caches and the FIFO. Expiry is only for local
 /// metadata. It grants no rights and never clears an ambiguous commit.
@@ -15,13 +20,14 @@ struct Entry {
     created: bool,
     closed: bool,
     seen: Instant,
+    due: Instant,
     pending: Option<Pending>,
     _memory: OwnedSemaphorePermit,
 }
 
 struct Pending {
     request: Arc<ResolveCommitRequest>,
-    last_attempt: Instant,
+    in_flight: bool,
     _memory: OwnedSemaphorePermit,
 }
 
@@ -36,6 +42,10 @@ pub(crate) struct Registry {
     running: HashMap<String, Running>,
     assignments: Arc<Semaphore>,
     commits: Arc<Semaphore>,
+    // One timer per entry. Move it only on a failed commit or when it fires,
+    // keeping requests and renewal polls independent of the assignment count.
+    timers: BTreeSet<(Instant, String)>,
+    pub outstanding: usize,
     pub ambiguous: usize,
 }
 
@@ -53,6 +63,8 @@ impl Registry {
             running: HashMap::new(),
             assignments: Arc::new(Semaphore::new(assignment_bytes)),
             commits: Arc::new(Semaphore::new(commit_bytes)),
+            timers: BTreeSet::new(),
+            outstanding: 0,
             ambiguous: 0,
         }
     }
@@ -89,7 +101,21 @@ impl Registry {
     }
 
     pub fn finish(&mut self, owner: &Owner) {
-        self.running.remove(&owner.object_id);
+        let id = &owner.object_id;
+        self.running.remove(id);
+        if let Some(e) = self.entries.get_mut(id)
+            && e.epoch == owner.epoch
+            && let Some(p) = e.pending.as_mut()
+            && p.in_flight
+        {
+            // The lane exited without settling its own write. This includes
+            // transport errors, invalid replies and dropped job futures.
+            p.in_flight = false;
+            self.ambiguous += 1;
+            self.timers.remove(&(e.due, id.clone()));
+            e.due = Instant::now() + RETRY;
+            self.timers.insert((e.due, id.clone()));
+        }
     }
 
     pub fn activate(&mut self, owner: &Owner, code: CodeRef, reserved: bool) -> Result<()> {
@@ -114,8 +140,11 @@ impl Registry {
         self.remove(id);
         let memory = reserve(
             &self.assignments,
-            384 + owner.encoded_len() + code.encoded_len(),
+            448 + owner.encoded_len() + id.len() + code.encoded_len(),
         )?;
+        let seen = Instant::now();
+        let due = seen + IDLE;
+        self.timers.insert((due, id.clone()));
         self.entries.insert(
             id.clone(),
             Entry {
@@ -123,7 +152,8 @@ impl Registry {
                 code,
                 created: !reserved,
                 closed: false,
-                seen: Instant::now(),
+                seen,
+                due,
                 pending: None,
                 _memory: memory,
             },
@@ -144,7 +174,7 @@ impl Registry {
         let Ok(e) = self.entry(owner) else {
             return false;
         };
-        if !e.created || e.closed || e.pending.is_some() {
+        if !e.created || e.closed || e.pending.as_ref().is_some_and(|p| !p.in_flight) {
             return false;
         }
         e.seen = Instant::now();
@@ -185,10 +215,10 @@ impl Registry {
         }
         e.pending = Some(Pending {
             request: request.clone(),
-            last_attempt: Instant::now(),
+            in_flight: true,
             _memory: memory,
         });
-        self.ambiguous += 1;
+        self.outstanding += 1;
         Ok(request)
     }
 
@@ -222,8 +252,9 @@ impl Registry {
             e.created = true;
         }
         e.seen = Instant::now();
-        e.pending = None;
-        self.ambiguous -= 1;
+        let p = e.pending.take().expect("matched pending request");
+        self.ambiguous -= usize::from(!p.in_flight);
+        self.outstanding -= 1;
     }
 
     /// Called only after storage matched a persisted drain. Admission and
@@ -256,7 +287,11 @@ impl Registry {
 
     fn remove(&mut self, id: &str) {
         if let Some(e) = self.entries.remove(id) {
-            self.ambiguous -= usize::from(e.pending.is_some());
+            self.timers.remove(&(e.due, id.to_owned()));
+            if let Some(p) = e.pending {
+                self.ambiguous -= usize::from(!p.in_flight);
+                self.outstanding -= 1;
+            }
         }
     }
 
@@ -264,19 +299,26 @@ impl Registry {
     /// Forget abandoned reservations, fenced owners and idle metadata.
     pub fn maintain(&mut self, now: Instant) -> Vec<Arc<ResolveCommitRequest>> {
         let mut work = Vec::new();
-        self.entries.retain(|id, e| {
-            if self.running.contains_key(id) {
-                return true;
+        for _ in 0..SWEEP {
+            if work.len() == RESOLVERS || self.timers.first().is_none_or(|(due, _)| *due > now) {
+                break;
             }
-            if let Some(p) = e.pending.as_mut() {
-                if work.len() < 16 && now.duration_since(p.last_attempt) >= Duration::from_secs(2) {
-                    p.last_attempt = now;
-                    work.push(p.request.clone());
-                }
-                return true;
-            }
-            now.duration_since(e.seen) < Duration::from_secs(90)
-        });
+            let (_, id) = self.timers.pop_first().expect("due entry");
+            let e = self.entries.get_mut(&id).expect("timer has an entry");
+            e.due = if self.running.contains_key(&id) {
+                now + RETRY
+            } else if let Some(p) = &e.pending {
+                debug_assert!(!p.in_flight);
+                work.push(p.request.clone());
+                now + RETRY
+            } else if e.seen + IDLE > now {
+                e.seen + IDLE
+            } else {
+                self.entries.remove(&id);
+                continue;
+            };
+            self.timers.insert((e.due, id));
+        }
         work
     }
 }
@@ -336,7 +378,11 @@ mod tests {
         r.finish(&o);
         assert_eq!(r.maintain(later), vec![first.clone()]);
         r.settle(&first, None);
+        r.start(&o, false).unwrap();
         let second = r.begin_commit(&o, &op, 2).unwrap();
+        assert!(r.confirm(&o));
+        r.finish(&o);
+        assert!(!r.confirm(&o));
         r.settle(&first, None);
         assert_eq!(r.pending(&o).as_ref(), Some(&second));
         assert_eq!(r.ambiguous, 1);
@@ -344,8 +390,55 @@ mod tests {
         assert_eq!(r.ambiguous, 0);
         r.maintain(later);
         assert_eq!(r.len(), 0);
+        assert_eq!(r.outstanding, 0);
+        assert!(r.timers.is_empty());
         assert_eq!(r.commits.available_permits(), 4096);
         assert_eq!(r.assignments.available_permits(), 4096);
+    }
+
+    #[test]
+    fn slow_resolutions_cannot_starve_the_next_batch() {
+        let mut r = Registry::new(1 << 20, 1 << 20);
+        for id in 0..3 * RESOLVERS {
+            let o = Owner {
+                object_id: id.to_string(),
+                ..owner(1)
+            };
+            bind(&mut r, &o);
+            r.start(&o, false).unwrap();
+            let op = Operation::Invoke(InvokeOperation::default());
+            r.begin_commit(&o, &op, 1).unwrap();
+            r.finish(&o);
+        }
+        let mut unique = BTreeSet::new();
+        let now = Instant::now() + IDLE;
+        for batch in 0..3 {
+            let attempts = r.maintain(now + batch * RETRY);
+            assert_eq!(attempts.len(), RESOLVERS);
+            for attempt in attempts {
+                assert!(unique.insert(attempt.owner.as_ref().unwrap().object_id.clone()));
+            }
+        }
+        assert_eq!(r.len(), r.timers.len());
+        assert_eq!(r.ambiguous, 3 * RESOLVERS);
+        assert_eq!(r.outstanding, r.ambiguous);
+    }
+
+    #[test]
+    fn renewal_defers_expiry_and_replacement_removes_old_timers() {
+        let mut r = Registry::new(4096, 4096);
+        for i in 1..=100 {
+            bind(&mut r, &owner(i));
+            assert_eq!(r.timers.len(), 1);
+        }
+        let due = r.timers.first().unwrap().0;
+        r.entries.get_mut("one").unwrap().seen = due;
+        r.maintain(due);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r.timers.first().unwrap().0, due + IDLE);
+        r.maintain(due + IDLE);
+        assert!(r.timers.is_empty());
+        assert_eq!(r.len(), 0);
     }
 
     #[test]

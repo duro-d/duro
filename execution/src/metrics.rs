@@ -158,9 +158,9 @@ impl Worker {
         let inner = &self.0;
         let metrics = &inner.metrics;
         let stats = self.stats();
-        let (assigned, pending) = {
+        let (assigned, pending, ambiguous) = {
             let registry = inner.registry.lock().unwrap();
-            (registry.len(), registry.ambiguous)
+            (registry.len(), registry.outstanding, registry.ambiguous)
         };
         for (name, value) in [
             ("ready", usize::from(self.ready())),
@@ -171,6 +171,7 @@ impl Worker {
             ("objects", stats.objects),
             ("assignments", assigned),
             ("pending_commits", pending),
+            ("ambiguous_commits", ambiguous),
         ] {
             metrics.counts.with_label_values(&[name]).set(value as i64);
         }
