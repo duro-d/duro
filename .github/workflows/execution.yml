@@ -26,7 +26,8 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends protobuf-compiler libclang-dev
+          sudo apt-get install -y --no-install-recommends protobuf-compiler libprotobuf-dev libclang-dev
+          test -f /usr/include/google/protobuf/descriptor.proto
           rustup toolchain install 1.98.1 --profile minimal --component rustfmt,clippy
           rustup default 1.98.1
       - run: cargo fmt --all -- --check
@@ -37,11 +38,6 @@ jobs:
       - name: Test Rust workspace
         shell: bash
         run: cargo test --locked --workspace --all-features 2>&1 | tee "$RUNNER_TEMP/cargo.log"
-      - name: Test worker crashes over IPC
-        env:
-          DURO_TEST_TRANSPORT: duplex
-        run: cargo test --locked --all-features --test worker ten_process_losses_before_and_ten_after_commit
-      - run: cargo build --locked --bins --all-features
       - name: Annotate Cargo failures
         if: failure()
         run: |
@@ -54,6 +50,11 @@ jobs:
               tail = "\n".join(line[:500] for line in lines[-50:])
               print("::error::" + tail.replace("%", "%25").replace("\n", "%0A"))
           PY
+      - name: Test worker crashes over IPC
+        env:
+          DURO_TEST_TRANSPORT: duplex
+        run: cargo test --locked --all-features --test worker ten_process_losses_before_and_ten_after_commit
+      - run: cargo build --locked --bins --all-features
       - run: python3 bench/report.py bench/raw
       - name: Check Grafana queries and Prometheus configuration
         run: |

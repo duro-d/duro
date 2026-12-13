@@ -6,7 +6,7 @@
 
 ## Проверить одной командой
 
-Нужны Rust 1.98.1, Cargo, компилятор C/C++, libclang и `protoc` в PATH (в Ubuntu пакеты `build-essential libclang-dev protobuf-compiler`). Указать другой путь к protoc можно переменной `PROTOC`. Он нужен генератору etcd-client. При первой сборке Cargo загружает зависимости и архив rusty_v8. В [Cargo.lock](Cargo.lock) закреплены deno_core 0.414.0 и v8 158.1.0. В [CI](../.github/workflows/execution.yml) для Linux x86_64 дополнительно задан SHA-256 архива.
+Нужны Rust 1.98.1, Cargo, компилятор C/C++, libclang и `protoc` в PATH (в Ubuntu пакеты `build-essential libclang-dev protobuf-compiler libprotobuf-dev`). Указать другой путь к protoc можно переменной `PROTOC`. Генератору etcd-client нужны и компилятор, и стандартные схемы, включая `google/protobuf/descriptor.proto`. При первой сборке Cargo загружает зависимости и архив rusty_v8. В [Cargo.lock](Cargo.lock) закреплены deno_core 0.414.0 и v8 158.1.0. В [CI](../.github/workflows/execution.yml) для Linux x86_64 дополнительно задан SHA-256 архива.
 
 Из корня репозитория
 
