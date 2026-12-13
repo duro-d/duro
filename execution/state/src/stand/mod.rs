@@ -223,7 +223,8 @@ impl Stand {
         client
     }
 
-    async fn server(self) -> tonic::transport::server::Router {
+    /// Use the same state and placement services on an existing IPC stream.
+    pub async fn server(self) -> tonic::transport::server::Router {
         use crate::FRAME;
         use execution_state_service_server::ExecutionStateServiceServer as Execution;
         use placement_service_server::PlacementServiceServer as Placement;
