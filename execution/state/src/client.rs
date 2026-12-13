@@ -33,11 +33,15 @@ impl Client {
         }
         let mut request = Request::new(input);
         request.set_timeout(remaining);
-        tokio::time::timeout_at(deadline.into(), send(self.0.clone(), request))
+        let response = tokio::time::timeout_at(deadline.into(), send(self.0.clone(), request))
             .await
-            .map_err(|_| Error::Unavailable)?
-            .map(Response::into_inner)
-            .map_err(|e| classify(&e))
+            .map_err(|_| Error::Unavailable)?;
+        // Tokio polls the inner future first. A stalled executor or slow
+        // decoder can produce a ready reply after the caller's deadline.
+        if Instant::now() >= deadline {
+            return Err(Error::Unavailable);
+        }
+        response.map(Response::into_inner).map_err(|e| classify(&e))
     }
 
     pub async fn load(
@@ -137,5 +141,19 @@ pub async fn healthy(channel: Channel, end: Instant) -> bool {
     request.set_timeout(end.saturating_duration_since(Instant::now()));
     let mut client = HealthClient::new(channel);
     matches!(tokio::time::timeout_at(end.into(), client.check(request)).await,
-        Ok(Ok(response)) if response.get_ref().status()==ServingStatus::Serving)
+        Ok(Ok(response)) if Instant::now() < end && response.get_ref().status()==ServingStatus::Serving)
+}
+
+#[tokio::test]
+async fn a_late_ready_future_does_not_extend_the_rpc_deadline() {
+    use std::time::Duration;
+    let c = Client::new(tonic::transport::Endpoint::from_static("http://stand").connect_lazy());
+    let deadline = Instant::now() + Duration::from_millis(15);
+    let result = c
+        .call(deadline, (), |_, _| async {
+            std::thread::sleep(Duration::from_millis(25));
+            Ok(Response::new(()))
+        })
+        .await;
+    assert_eq!(result, Err(Error::Unavailable));
 }

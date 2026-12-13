@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use duro_state_client::{Error, FRAME, MAX_JSON, Operation, Result, pb::*, status};
 use tokio::net::TcpListener;
-use tokio_stream::wrappers::TcpListenerStream;
+use tonic::transport::server::TcpIncoming;
 use tonic::{Request, Response, Status, transport::Server};
 use tonic_health::ServingStatus;
 use worker_service_server::{WorkerService, WorkerServiceServer};
@@ -169,8 +169,9 @@ impl Worker {
         listener: TcpListener,
         shutdown: impl Future<Output = ()>,
     ) -> std::result::Result<(), tonic::transport::Error> {
-        self.serve_incoming(TcpListenerStream::new(listener), shutdown)
-            .await
+        // serve_with_incoming bypasses Tonic's default TCP_NODELAY.
+        let incoming = TcpIncoming::from(listener).with_nodelay(Some(true));
+        self.serve_incoming(incoming, shutdown).await
     }
 
     /// Keep the service stack identical for TCP and isolated byte streams.
