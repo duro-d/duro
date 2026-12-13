@@ -12,19 +12,27 @@ pub type Changes = BTreeMap<String, Option<String>>;
 pub struct Snapshot {
     values: BTreeMap<String, String>,
     bytes: usize,
+    allocation: usize,
 }
 
 impl Snapshot {
     pub fn new(values: BTreeMap<String, String>) -> Result<Self> {
         let mut bytes = 0;
+        let mut allocation = 0;
         for (key, value) in &values {
             bytes += key.len() + value.len();
+            allocation +=
+                key.capacity() + value.capacity() + 2 * size_of::<(String, String)>() + 32;
             if key.len() > MAX_KEY || bytes > MIB {
                 return Err(Error::LimitExceeded);
             }
             serde_json::from_str::<&RawValue>(value).map_err(|_| Error::InvalidArgument)?;
         }
-        Ok(Self { values, bytes })
+        Ok(Self {
+            values,
+            bytes,
+            allocation,
+        })
     }
 
     pub fn values(&self) -> &BTreeMap<String, String> {
@@ -37,12 +45,7 @@ impl Snapshot {
 
     /// Include capacity and an allowance for tree nodes in the cache budget.
     pub fn resident_bytes(&self) -> usize {
-        size_of::<Self>()
-            + self
-                .values
-                .iter()
-                .map(|(k, v)| k.capacity() + v.capacity() + 2 * size_of::<(String, String)>() + 32)
-                .sum::<usize>()
+        size_of::<Self>() + self.allocation
     }
 
     /// Recheck both totals independently of incremental accounting. The
@@ -154,6 +157,21 @@ impl Transaction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resident_budget_tracks_allocations_after_overwrite_and_delete() {
+        let mut large = String::with_capacity(MIB);
+        large.push('0');
+        let state = Snapshot::new([("a".into(), large)].into()).unwrap();
+        assert_eq!(state.bytes(), 2);
+        assert!(state.resident_bytes() > MIB);
+        let small = state
+            .apply(&[("a".into(), Some("0".into()))].into())
+            .unwrap();
+        assert!(small.resident_bytes() < MIB);
+        let empty = small.apply(&[("a".into(), None)].into()).unwrap();
+        assert_eq!(empty.resident_bytes(), Snapshot::default().resident_bytes());
+    }
 
     #[test]
     fn current_state_and_write_budget_are_independent() {
