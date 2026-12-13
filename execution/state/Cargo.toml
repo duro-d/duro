@@ -6,9 +6,10 @@ rust-version = "1.98"
 publish = false
 
 [features]
-stand = ["dep:num-bigint", "dep:sha2", "dep:tokio-stream"]
+stand = ["dep:hyper-util", "dep:num-bigint", "dep:sha2", "dep:tokio-stream", "dep:tower"]
 
 [dependencies]
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
 json-syntax = { version = "0.13.1", default-features = false }
 num-bigint = { version = "0.4", optional = true }
 prost = "0.14"
@@ -20,6 +21,7 @@ tonic-prost = "0.14"
 tonic-types = "0.14"
 tonic-health = "0.14"
 tokio-stream = { version = "0.1", features = ["net"], optional = true }
+tower = { version = "0.5", features = ["util"], optional = true }
 
 [build-dependencies]
 protoc-bin-vendored = "3"

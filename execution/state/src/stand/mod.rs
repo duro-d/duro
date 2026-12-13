@@ -206,6 +206,24 @@ impl Stand {
         listener: tokio::net::TcpListener,
         shutdown: impl Future<Output = ()>,
     ) -> std::result::Result<(), tonic::transport::Error> {
+        self.server()
+            .await
+            .serve_with_incoming_shutdown(
+                tokio_stream::wrappers::TcpListenerStream::new(listener),
+                shutdown,
+            )
+            .await
+    }
+
+    /// Run the same HTTP/2 stack without binding a network port.
+    pub async fn in_process(self) -> tonic::transport::Channel {
+        let (client, incoming) = duplex();
+        let server = self.server().await;
+        tokio::spawn(server.serve_with_incoming(incoming));
+        client
+    }
+
+    async fn server(self) -> tonic::transport::server::Router {
         use crate::FRAME;
         use execution_state_service_server::ExecutionStateServiceServer as Execution;
         use placement_service_server::PlacementServiceServer as Placement;
@@ -225,10 +243,32 @@ impl Stand {
                     .max_encoding_message_size(FRAME)
                     .max_decoding_message_size(FRAME),
             )
-            .serve_with_incoming_shutdown(
-                tokio_stream::wrappers::TcpListenerStream::new(listener),
-                shutdown,
-            )
-            .await
     }
+}
+
+/// A bounded byte stream per connection. The generated clients still send
+/// protobuf messages with real metadata, status details and flow control.
+pub fn duplex() -> (
+    tonic::transport::Channel,
+    tokio_stream::wrappers::ReceiverStream<std::io::Result<tokio::io::DuplexStream>>,
+) {
+    use hyper_util::rt::TokioIo;
+    use tonic::transport::Endpoint;
+    let (send, receive) = tokio::sync::mpsc::channel(4);
+    let channel = Endpoint::from_static("http://stand")
+        .timeout(Duration::from_secs(8))
+        .connect_with_connector_lazy(tower::service_fn(move |_| {
+            let tx = send.clone();
+            async move {
+                let (client, server) = tokio::io::duplex(64 << 10);
+                tx.send(Ok(server))
+                    .await
+                    .map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+                Ok::<_, std::io::Error>(TokioIo::new(client))
+            }
+        }));
+    (
+        channel,
+        tokio_stream::wrappers::ReceiverStream::new(receive),
+    )
 }

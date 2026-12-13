@@ -53,15 +53,19 @@ fn request(create: CreateOperation, token: u8) -> ReserveCreateRequest {
 
 impl Lab {
     async fn new() -> Self {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
         let stand = Stand::new(Duration::from_secs(30));
-        tokio::spawn(stand.clone().serve(listener, std::future::pending()));
-        let channel = Endpoint::from_shared(format!("http://{addr}"))
-            .unwrap()
-            .connect()
-            .await
-            .unwrap();
+        let channel = if std::env::var("DURO_TEST_TRANSPORT").as_deref() == Ok("duplex") {
+            stand.clone().in_process().await
+        } else {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(stand.clone().serve(listener, std::future::pending()));
+            Endpoint::from_shared(format!("http://{addr}"))
+                .unwrap()
+                .connect()
+                .await
+                .unwrap()
+        };
         assert!(healthy(channel.clone(), end()).await);
         let state = Client::new(channel.clone());
         let mut placement = PlacementServiceClient::new(channel);
