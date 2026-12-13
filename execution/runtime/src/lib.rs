@@ -1,4 +1,5 @@
 //! A single isolated JS invocation prepares data. Only the caller can commit it.
+mod buffers;
 mod engine;
 mod storage;
 mod watchdog;

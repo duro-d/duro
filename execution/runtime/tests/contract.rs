@@ -451,3 +451,84 @@ async fn pathological_nesting_is_rejected_without_using_the_native_call_stack() 
         Err(Error::InvalidPackage | Error::Timeout)
     ));
 }
+
+#[tokio::test]
+async fn detached_jobs_cannot_change_a_finished_call() {
+    let rt = runtime();
+    for body in [
+        "ctx.storage.put('ok',1); Promise.resolve().then(()=>ctx.storage.put('late',2)); return 1;",
+        "ctx.storage.put('ok',1); Promise.resolve().then(()=>{}).then(()=>ctx.storage.put('late',2)); return Promise.resolve(1);",
+        "ctx.storage.put('ok',1); Promise.resolve().then(()=>ctx.storage.delete('ok')).catch(()=>{}); return Promise.resolve(1);",
+        "ctx.storage.put('ok',1); Promise.resolve().then(()=>ctx.reject('late')).catch(()=>{}); return 1;",
+        "return (async()=>{await ctx.storage.put('ok', 1); Promise.resolve().then(()=>ctx.storage.put('late', 2)); return 1;})();",
+    ] {
+        let source =
+            format!("export function init(ctx){{{body}}} export const methods={{go:init}}");
+        let code = validate(&rt, &source, &["go"]).await;
+        for method in [None, Some("go")] {
+            let result = rt
+                .execute(code.clone(), call(method, "null"), deadline())
+                .await;
+            assert_eq!(result, Err(Error::Internal), "{body}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn external_buffers_have_an_independent_per_invocation_limit() {
+    let rt = runtime();
+    let code = validate(
+        &rt,
+        r#"
+        export async function init(ctx, mode) {
+            await ctx.storage.put("before", true);
+            switch (mode) {
+              case 0: {
+                const a = new Uint8Array(8 * 1024 * 1024);
+                a[0] = 7;
+                return [a[0], a[1], a.buffer instanceof ArrayBuffer, ArrayBuffer.isView(a)];
+              }
+              case 1: {
+                const kept = new Uint8Array(40 * 1024 * 1024);
+                try { new ArrayBuffer(25 * 1024 * 1024); } catch {}
+                return kept.byteLength;
+              }
+              case 2: new ArrayBuffer(1, {maxByteLength: 1024}); break;
+              case 3: new (new Uint8Array(1).buffer.constructor)(1, {maxByteLength: 1024}); break;
+              case 4: try { new Uint8Array(65 * 1024 * 1024); } catch {} break;
+            }
+        }
+        export const methods={go:init};
+    "#,
+        &["go"],
+    )
+    .await;
+    for method in [None, Some("go")] {
+        for (mode, error) in [
+            ("1", Error::LimitExceeded),
+            ("2", Error::Internal),
+            ("3", Error::Internal),
+            ("4", Error::LimitExceeded),
+        ] {
+            assert_eq!(
+                rt.execute(code.clone(), call(method, mode), deadline())
+                    .await,
+                Err(error),
+                "mode {mode}"
+            );
+        }
+        assert_eq!(
+            rt.execute(code.clone(), call(method, "0"), deadline())
+                .await,
+            Ok(Prepared::Success {
+                json: "[7,0,true,true]".into(),
+                changes: [("before".to_owned(), Some("true".to_owned()))].into()
+            })
+        );
+    }
+    let source = "const a = new ArrayBuffer(65*1024*1024); export function init(){};export const methods={};";
+    assert_eq!(
+        rt.validate(package(source, &[]), deadline()).await.err(),
+        Some(Error::LimitExceeded)
+    );
+}
