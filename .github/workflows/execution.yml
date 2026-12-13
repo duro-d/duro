@@ -35,6 +35,7 @@ jobs:
           cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
           cargo test --locked --workspace --all-features
           cargo build --locked --bins --all-features
+          python3 bench/report.py bench/raw
       - name: Check Grafana queries and Prometheus configuration
         run: |
           cd observability

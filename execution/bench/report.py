@@ -13,6 +13,15 @@ def percentile(values, p):
     return values[ceil(len(values) * p / 100) - 1] / 1000
 
 
+def keys(seed, count):
+    state = seed
+    for _ in range(count):
+        state ^= (state << 13) & 0xFFFFFFFF
+        state ^= state >> 17
+        state ^= (state << 5) & 0xFFFFFFFF
+        yield state
+
+
 def check(row):
     name = row["name"]
     assert row["count"] == len(row["after"]) == len(row["before"]) == 64
@@ -23,13 +32,20 @@ def check(row):
     assert row["iterations"] == (0 if name == "short" else 250000)
     assert row["rate"] == (800 if name == "overload" else 250)
     assert row["seed"] == 421
-    state = row["seed"]
+    assert row["transport"] in {"duplex", "tcp"}
+    assert row["elapsed_us"] >= 4000000 - 1000000 // row["rate"]
+    assert row["busy_us"] <= 4 * row["elapsed_us"]
+    assert all(row[field] >= 0 for field in ("queue_s", "js_s", "commit_s", "cpu_s", "rss_bytes"))
+    # Reconstruct the warmup independently. Check every initial balance.
+    initial = [10000] * 64
+    for i, state in enumerate(keys(row["seed"], 200)):
+        if i % 5 != 4:
+            initial[state % 64] -= 1
+    assert initial == row["before"]
     writes = defaultdict(list)
     rejected = 0
-    for i, (key, read, lag, latency, left, waiting) in enumerate(samples):
-        state ^= (state << 13) & 0xFFFFFFFF
-        state ^= state >> 17
-        state ^= (state << 5) & 0xFFFFFFFF
+    for i, (state, sample) in enumerate(zip(keys(row["seed"], len(samples)), samples)):
+        key, read, lag, latency, left, waiting = sample
         if name == "overload":
             assert key == (1 + state % 63 if i % 20 == 19 else 0)
         else:
@@ -83,6 +99,9 @@ def main():
     last = rows[-1]
     others = [s[3] for s in last["samples"] if s[0] != 0]
     print(f'Соседние объекты, {len(others)} вызовов. p99 {percentile(others, 99):.2f} мс.')
+    rejects = [s[3] for s in last["samples"] if s[4] < 0]
+    assert rejects
+    print(f'Перегрузка, {len(rejects)} отказов. p99 {percentile(rejects, 99):.2f} мс.')
     print(f'Время после прекращения потока {max(0, last["elapsed_us"] - 4000000) / 1000:.2f} мс.')
     print(f'Проверенные повторы {sum(r["replays"] for r in rows)}.')
     print(f'Худший p99 отставания генератора {max(percentile((s[2] for s in r["samples"]), 99) for r in rows):.2f} мс.')
