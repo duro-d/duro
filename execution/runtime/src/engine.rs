@@ -42,7 +42,12 @@ deno_core::extension!(
     ops = [op_duro_get, op_duro_write, op_duro_abort, op_duro_reject]
 );
 
-pub(super) fn run(code: &Program, call: Option<Call>, end: Instant) -> Result<Option<Prepared>> {
+pub(super) fn run(
+    code: &Program,
+    call: Option<Call>,
+    end: Instant,
+    watchdog: &crate::Watchdog,
+) -> Result<Option<Prepared>> {
     let mut runtime = JsRuntime::try_new(RuntimeOptions {
         extensions: vec![duro::init()],
         #[cfg(duro_snapshot)]
@@ -76,10 +81,10 @@ pub(super) fn run(code: &Program, call: Option<Call>, end: Instant) -> Result<Op
     });
     // This guard is owned by the blocking job. Dropping an outer RPC future
     // must not disarm the only interrupt that can stop a synchronous loop.
-    let watchdog = tokio::spawn(async move {
-        tokio::time::sleep_until(end.into()).await;
-        isolate.terminate_execution();
-    });
+    if Instant::now() >= end {
+        return Err(Error::Timeout);
+    }
+    let guard = watchdog.arm(end, isolate);
     let args = call.as_ref().map(|request| {
         serde_json::json!({
             "id": request.object_id, "method": request.method, "input": request.argument
@@ -98,12 +103,12 @@ pub(super) fn run(code: &Program, call: Option<Call>, end: Instant) -> Result<Op
             .unwrap_or(Err(Error::Timeout));
         // A Promise with no remaining jobs cannot make progress here. Report
         // a confirmed timeout only at the actual time boundary.
-        if result == Err(Error::Timeout) {
+        if result == Err(Error::Timeout) && Instant::now() < end {
             tokio::time::sleep_until(until).await;
         }
         result
     });
-    watchdog.abort();
+    drop(guard);
     if exhausted.load(Ordering::Acquire) {
         return Err(Error::LimitExceeded);
     }
@@ -167,4 +172,30 @@ async fn evaluate(runtime: &mut JsRuntime, code: &Program, spec: &str) -> Result
         return Err(Error::Internal);
     }
     Ok(result.to_rust_string_lossy(scope))
+}
+
+#[tokio::test]
+async fn clock_interrupts_a_busy_module_while_the_async_executor_is_stalled() {
+    use std::time::Duration;
+    let runtime = crate::Runtime::new(1, Duration::from_secs(1)).unwrap();
+    let (done, receive) = std::sync::mpsc::channel();
+    let job = tokio::task::spawn_blocking(move || {
+        let program=Program {
+            // Bounded in case of regression so the test itself cannot hang.
+            source:"const end=Date.now()+3000; while(Date.now()<end){}; export function init(){};export const methods={}".into(),
+            methods:vec![],
+        };
+        let result = run(
+            &program,
+            None,
+            Instant::now() + Duration::from_millis(150),
+            &runtime.watchdog,
+        );
+        let _ = done.send(());
+        result
+    });
+    // Deliberately keep the only Tokio executor thread out of its event loop.
+    let interrupted = receive.recv_timeout(Duration::from_secs(2)).is_ok();
+    assert!(job.await.unwrap().is_err());
+    assert!(interrupted);
 }
