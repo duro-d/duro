@@ -23,6 +23,19 @@ fn decimal(s: &str) -> (String, BigInt) {
     (format!("{sign}{trimmed}"), power)
 }
 
+// A mismatch close to the root can leave thousands of nested children.
+// Consume those iteratively as well, including siblings still on the stack.
+fn discard(value: JsonValue) {
+    let mut stack = vec![value];
+    while let Some(value) = stack.pop() {
+        match value {
+            JsonValue::Array(items) => stack.extend(items),
+            JsonValue::Object(map) => stack.extend(map.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
 fn equal_json(a: &[u8], b: &[u8]) -> bool {
     if a == b {
         return true;
@@ -33,6 +46,7 @@ fn equal_json(a: &[u8], b: &[u8]) -> bool {
             .0
     };
     let mut stack = vec![(parse(a), parse(b))];
+    let mut equal = true;
     while let Some((a, b)) = stack.pop() {
         match (a, b) {
             (JsonValue::Number(x), JsonValue::Number(y))
@@ -42,19 +56,21 @@ fn equal_json(a: &[u8], b: &[u8]) -> bool {
             }
             (JsonValue::Object(x), JsonValue::Object(y)) if x.len() == y.len() => {
                 for ((k, a), (l, b)) in x.into_iter_sorted().zip(y.into_iter_sorted()) {
-                    if k != l {
-                        return false;
-                    }
+                    equal &= k == l;
                     stack.push((a, b));
                 }
             }
             (JsonValue::String(x), JsonValue::String(y)) if x == y => {}
             (JsonValue::Boolean(x), JsonValue::Boolean(y)) if x == y => {}
             (JsonValue::Null, JsonValue::Null) => {}
-            _ => return false,
+            (x, y) => {
+                equal = false;
+                discard(x);
+                discard(y);
+            }
         }
     }
-    true
+    equal
 }
 
 pub(super) fn same(a: &Operation, b: &Operation) -> bool {
@@ -85,4 +101,14 @@ fn structural_and_decimal_equality() {
     ));
     assert!(!equal_json(b"9007199254740992", b"9007199254740993"));
     assert!(!equal_json(b"[1,2]", b"[2,1]"));
+}
+
+#[test]
+fn deeply_nested_parameters_can_be_compared_without_native_recursion() {
+    let a = format!("{}1{}", "[".repeat(32_000), "]".repeat(32_000));
+    let b = format!("{}1.0{}", "[".repeat(32_000), "]".repeat(32_000));
+    assert!(equal_json(a.as_bytes(), b.as_bytes()));
+    assert!(!equal_json(a.as_bytes(), b"true"));
+    let mismatch = format!(r#"{{"left":{a}}}"#);
+    assert!(!equal_json(mismatch.as_bytes(), br#"{"right": 2}"#));
 }
