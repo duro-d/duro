@@ -36,6 +36,22 @@ def package(kind, methods, source=None):
     }
 
 
+def records(path):
+    # A running process may have written only part of its last UTF-8 character
+    # or JSON record. Keep complete records strict, ignore the unfinished tail.
+    *complete, _ = path.read_bytes().split(b"\n")
+    return [json.loads(line) for line in complete if line]
+
+
+def successful_owner(path, ident, rid):
+    for row in reversed(records(path)):
+        if (row.get("operation") == "invoke" and row.get("object_id") == ident
+                and row.get("request_id") == rid and row.get("code") == "OK"
+                and row.get("worker_id") and row.get("epoch", 0) > 0):
+            return row["worker_id"], row["epoch"]
+    return None
+
+
 def exercise(args, temp, resources):
     logs = args.artifacts / args.policy
     logs.mkdir(parents=True, exist_ok=True)
@@ -60,7 +76,7 @@ def exercise(args, temp, resources):
         return proc
 
     def rows(name):
-        return [json.loads(line) for line in (logs / (name + ".log")).read_text().splitlines() if line]
+        return records(logs / (name + ".log"))
 
     def api(operation, body):
         return request(base + "/v1/" + operation, body, token)
@@ -132,8 +148,7 @@ def exercise(args, temp, resources):
     mark("auction")
 
     def owner(rid):
-        return next((row["worker_id"], row["epoch"]) for row in reversed(rows("router"))
-                    if row.get("request_id") == rid and row.get("worker_id"))
+        return eventually(lambda: successful_owner(logs / "router.log", "q", rid))
 
     source, epoch = owner("same")
     target = next(w for w in workers if w != source)
@@ -169,8 +184,8 @@ def exercise(args, temp, resources):
     mark("process loss and confirmed mutation on the stand", worker=again, epoch=final_epoch,
          elapsed_since_kill_s=round(recovered, 3))
     for name, _, _ in workers.values():
-        log = (logs / (name + ".log")).read_text()
-        assert all(value not in log for value in [private, token, "private-bidder"])
+        log = (logs / (name + ".log")).read_bytes()
+        assert all(value.encode() not in log for value in [private, token, "private-bidder"])
         assert any(row.get("operation") == "activate" for row in rows(name))
 
 
