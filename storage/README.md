@@ -37,3 +37,28 @@ docker compose logs migrate storage
 
 
 Для запуска вне Compose задай `DURO_STORAGE_DATABASE_URL` и выполни `go run ./cmd/storage -migrate`, затем `go run ./cmd/storage`. Адрес можно изменить через `DURO_STORAGE_LISTEN`. Учётные данные из Compose предназначены для локальной разработки.
+
+## Локальный кластер Patroni
+
+Из папки `storage` собери образ, подними три PostgreSQL 18 и три etcd, затем запусти Storage. Когда Patroni назначит синхронную реплику, выполни миграции.
+
+```sh
+docker build -t duro-storage-patroni:4.1.6-pg18 patroni
+docker compose -p duro-storage-ha -f compose.patroni.yaml up -d --build
+docker compose -p duro-storage-ha -f compose.patroni.yaml exec -T storage storage -migrate
+```
+
+`DURO_STORAGE_DATABASE_URL` задаёт пользователя, базу и настройки TLS. `DURO_STORAGE_PATRONI_NODES` задаёт пары `REST_URL|POSTGRES_HOST:PORT` через запятую. `DURO_STORAGE_PATRONI_SYSTEM_ID` позволяет закрепить ожидаемый идентификатор кластера. Без него Storage запоминает идентификатор первого найденного primary до перезапуска процесса.
+
+Storage выдаёт результат после синхронного commit и проверки роли, идентификатора кластера, линии времени и наличия синхронной реплики. Для чтения, повторов и предметных отказов он выполняет служебную запись в WAL на том же соединении. В текущей реализации эта запись выполняется и после изменяющих операций. Это добавляет один синхронный commit. При разрыве связи или предупреждении PostgreSQL операция возвращает `UNAVAILABLE`, а клиент выясняет исход по прежнему ID запроса.
+
+Для воспроизведения отказов на выделенном кластере используй PowerShell. Тест останавливает один узел, приостанавливает синхронную реплику, отменяет ожидание `SyncRep` и принудительно останавливает старый primary перед продвижением реплики.
+
+```powershell
+$env:DURO_STORAGE_TEST_PATRONI_PROJECT = 'duro-storage-ha'
+$env:DURO_STORAGE_DATABASE_URL = 'postgres://postgres:duro-local@127.0.0.1:5601/postgres?sslmode=disable'
+$env:DURO_STORAGE_PATRONI_NODES = 'http://127.0.0.1:5801|127.0.0.1:5601,http://127.0.0.1:5802|127.0.0.1:5602,http://127.0.0.1:5803|127.0.0.1:5603'
+go test ./internal/database -run '^TestPatroniDurability$' -count=1 -v -timeout=4m
+```
+
+На локальном стенде остановка старого primary через Docker служит изоляцией. Для профиля RFC на трёх VM требуется аппаратный или системный watchdog с `watchdog.mode: required`. Compose использует локальные пароли и отключённый watchdog.
