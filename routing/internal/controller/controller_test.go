@@ -653,3 +653,52 @@ func TestRenewalReadsAtMostOnePageAhead(t *testing.T) {
 		})
 	}
 }
+
+type blockedRenewals struct {
+	pb.PlacementServiceClient
+	inFlight atomic.Int32
+}
+
+func (b *blockedRenewals) ListPlacements(ctx context.Context, req *pb.ListPlacementsRequest, _ ...grpc.CallOption) (*pb.ListPlacementsResponse, error) {
+	if len(req.PageToken) != 0 {
+		b.inFlight.Add(1)
+		defer b.inFlight.Add(-1)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	id := req.GetWorkerId()
+	lease := &pb.OwnerLease{Owner: &pb.Owner{ObjectId: id, WorkerId: id, Epoch: 1}, LeaseUntil: timestamppb.Now()}
+	return &pb.ListPlacementsResponse{
+		Placements:    []*pb.PlacementEntry{{Assignment: &pb.PlacementEntry_Assigned{Assigned: lease}}},
+		NextPageToken: []byte("more"),
+	}, nil
+}
+
+func (b *blockedRenewals) RenewLeases(ctx context.Context, _ *pb.RenewLeasesRequest, _ ...grpc.CallOption) (*pb.RenewLeasesResponse, error) {
+	b.inFlight.Add(1)
+	defer b.inFlight.Add(-1)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestRenewalLeavesAdmissionCapacityForRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := new(blockedRenewals)
+		dir := directory{}
+		for _, id := range []string{"a", "b", "c", "d"} {
+			dir[id] = worker{confirm: func(r *pb.ConfirmAssignmentsRequest) (*pb.ConfirmAssignmentsResponse, error) {
+				return &pb.ConfirmAssignmentsResponse{WorkerId: r.WorkerId, Confirmed: r.Assignments}, nil
+			}}
+		}
+		c, s := activeController(t, store, dir)
+		done := make(chan struct{})
+		go func() { c.renewLoop(s); close(done) }()
+		synctest.Wait()
+		got := store.inFlight.Load()
+		s.cancel()
+		<-done
+		if got != 4 || store.inFlight.Load() != 0 {
+			t.Fatalf("reserved RPCs before/after cancellation = %d/%d", got, store.inFlight.Load())
+		}
+	})
+}

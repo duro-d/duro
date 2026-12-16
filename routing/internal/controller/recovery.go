@@ -190,7 +190,11 @@ func (c *Controller) renewLoop(s *session) {
 		workers, err := c.dir.Workers(ctx)
 		done()
 		if err == nil {
-			parallel(s.ctx, workers, recoveryWorkers, func(id string) { c.renewWorker(s, id) })
+			// A reader and a writer can each use a reserved Storage RPC.
+			// Keep the pre-pipeline ceiling of four calls per sweep, leaving
+			// the other four admission slots for recovery and resolution.
+			const renewalWorkers = 2
+			parallel(s.ctx, workers, renewalWorkers, func(id string) { c.renewWorker(s, id) })
 		} else {
 			c.scanFailures.Add(1)
 		}
