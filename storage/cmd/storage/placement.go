@@ -61,7 +61,7 @@ func placementError(ctx context.Context, method string, err error) error {
 		return rpcError(codes.NotFound, pb.ErrorCode_ERROR_CODE_NOT_FOUND)
 	case errors.Is(err, database.ErrKVLimit):
 		return executionLimit()
-	case errors.Is(err, database.ErrCreatePending), errors.Is(err, database.ErrEpochExhausted), errors.Is(err, database.ErrRevisionExhausted):
+	case errors.Is(err, database.ErrPlacementUnavailable), errors.Is(err, database.ErrCreatePending), errors.Is(err, database.ErrEpochExhausted), errors.Is(err, database.ErrRevisionExhausted):
 		return rpcError(codes.Unavailable, pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 	default:
 		return databaseError(ctx, method, err)

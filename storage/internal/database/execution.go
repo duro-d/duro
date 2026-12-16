@@ -71,7 +71,8 @@ func authorizeExecution(ctx context.Context, tx pgx.Tx, object lockedObject, own
 	if object.leaseUntil == nil || string(object.worker) != owner.WorkerId {
 		return access, ErrStaleOwner
 	}
-	err := tx.QueryRow(ctx, "SELECT lease_until > clock_timestamp() FROM objects WHERE id = $1", object.id).Scan(&access.live)
+	var err error
+	access.live, err = leaseLive(ctx, tx, object)
 	if err != nil {
 		return access, err
 	}
@@ -135,6 +136,15 @@ func CommitExecution(ctx context.Context, db *pgxpool.Pool, req *pb.CommitExecut
 		access, err := authorizeExecution(ctx, tx, object, req.Owner, req.Operation, req.ReservationToken)
 		if err != nil {
 			return err
+		}
+		if object.published {
+			transfer, err := currentTransfer(ctx, tx, object.id, req.Owner.ObjectId)
+			if err != nil {
+				return err
+			}
+			if transfer.move.GetPhase() == activating {
+				return ErrStaleOwner
+			}
 		}
 		completed, err := lookupReceipt(ctx, tx, object.id, req.Operation)
 		if err != nil {

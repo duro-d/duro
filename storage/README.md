@@ -22,4 +22,6 @@ docker compose logs migrate storage
 
 Для проверки гонок `ResolveCommit` и `CommitExecution` задай `DURO_STORAGE_TEST_DATABASE_URL` с адресом отдельной тестовой PostgreSQL и выполни `go test ./cmd/storage -run ^TestResolveCommit -count=1`. Тесты применяют миграции, запускают два локальных gRPC-сервера и управляют паузами до записи и после её фиксации.
 
+Для проверки переноса используй ту же переменную `DURO_STORAGE_TEST_DATABASE_URL` и команду `go test ./cmd/storage -run ^TestTransfer -count=1`. Тесты проверяют отзыв прежних прав, потерю ответа, смену контроллера и замену просроченной цели.
+
 Для запуска вне Compose задай `DURO_STORAGE_DATABASE_URL` и выполни `go run ./cmd/storage -migrate`, затем `go run ./cmd/storage`. Адрес можно изменить через `DURO_STORAGE_LISTEN`. Учётные данные из Compose предназначены для локальной разработки.
