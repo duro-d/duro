@@ -16,7 +16,7 @@ var ErrCommitUnresolved = errors.New("commit outcome cannot be established")
 
 func ResolveCommit(ctx context.Context, db *pgxpool.Pool, req *pb.ResolveCommitRequest) (*pb.ResolveCommitResponse, error) {
 	var observation *pb.LookupOperationResponse
-	err := pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	err := beginStorageTx(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = on"); err != nil {
 			return err
 		}

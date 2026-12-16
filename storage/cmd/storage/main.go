@@ -26,15 +26,19 @@ type storageRPC struct {
 	db *pgxpool.Pool
 }
 
-func run(ctx context.Context, address, dsn string) error {
+func run(ctx context.Context, address, dsn string, primary *database.PrimaryManager) error {
 	if dsn == "" {
 		return errors.New("DURO_STORAGE_DATABASE_URL is required")
 	}
-	db, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		return errors.New("invalid storage database configuration")
+	var db *pgxpool.Pool
+	if primary == nil {
+		var err error
+		db, err = pgxpool.New(ctx, dsn)
+		if err != nil {
+			return errors.New("invalid storage database configuration")
+		}
+		defer db.Close()
 	}
-	defer db.Close()
 
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -42,7 +46,11 @@ func run(ctx context.Context, address, dsn string) error {
 	}
 	defer listener.Close()
 
-	server := grpc.NewServer(grpc.MaxRecvMsgSize(database.MaxRPCBytes), grpc.MaxSendMsgSize(database.MaxRPCBytes))
+	options := []grpc.ServerOption{grpc.MaxRecvMsgSize(database.MaxRPCBytes), grpc.MaxSendMsgSize(database.MaxRPCBytes)}
+	if primary != nil {
+		options = append(options, grpc.UnaryInterceptor(bindPrimary(primary)))
+	}
+	server := grpc.NewServer(options...)
 	service := &storageRPC{db: db}
 	pb.RegisterPlacementServiceServer(server, service)
 	pb.RegisterExecutionStateServiceServer(server, service)
@@ -54,7 +62,11 @@ func run(ctx context.Context, address, dsn string) error {
 	probeDone := make(chan struct{})
 	go func() {
 		defer close(probeDone)
-		probeDatabase(probeCtx, db, readiness)
+		check := func(ctx context.Context) error { return database.Check(ctx, db) }
+		if primary != nil {
+			check = primary.Check
+		}
+		probeDatabase(probeCtx, check, readiness)
 	}()
 
 	serveDone := make(chan error, 1)
@@ -83,12 +95,12 @@ func setReady(readiness *health.Server, ready bool) {
 	}
 }
 
-func probeDatabase(ctx context.Context, db *pgxpool.Pool, readiness *health.Server) {
+func probeDatabase(ctx context.Context, check func(context.Context) error, readiness *health.Server) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		probe, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
-		err := database.Check(probe, db)
+		err := check(probe)
 		cancel()
 		setReady(readiness, err == nil)
 		select {
@@ -99,7 +111,12 @@ func probeDatabase(ctx context.Context, db *pgxpool.Pool, readiness *health.Serv
 	}
 }
 
-func migrate(ctx context.Context, dsn string) error {
+func migrate(ctx context.Context, dsn string, primary *database.PrimaryManager) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if primary != nil {
+		return primary.Migrate(ctx)
+	}
 	if dsn == "" {
 		return errors.New("DURO_STORAGE_DATABASE_URL is required")
 	}
@@ -108,8 +125,6 @@ func migrate(ctx context.Context, dsn string) error {
 		return errors.New("invalid storage database configuration")
 	}
 	defer db.Close()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	return database.Migrate(ctx, db)
 }
 
@@ -128,10 +143,19 @@ func main() {
 	}
 	dsn := os.Getenv("DURO_STORAGE_DATABASE_URL")
 	var err error
+	var primary *database.PrimaryManager
+	if nodes := os.Getenv("DURO_STORAGE_PATRONI_NODES"); nodes != "" {
+		primary, err = database.NewPrimaryManager(dsn, nodes, os.Getenv("DURO_STORAGE_PATRONI_SYSTEM_ID"))
+		if err != nil {
+			slog.Error("storage stopped", "error", err)
+			os.Exit(1)
+		}
+		defer primary.Close()
+	}
 	if *migrateOnly {
-		err = migrate(ctx, dsn)
+		err = migrate(ctx, dsn, primary)
 	} else {
-		err = run(ctx, address, dsn)
+		err = run(ctx, address, dsn, primary)
 	}
 	if err != nil {
 		slog.Error("storage stopped", "error", err)

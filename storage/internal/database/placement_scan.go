@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	pb "github.com/duro-d/duro/api/gen/go/duro/v1"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -105,43 +106,50 @@ func ListPlacements(ctx context.Context, db *pgxpool.Pool, req *pb.ListPlacement
 		return nil, err
 	}
 	filter := &pb.ListPlacementsRequest{Filter: req.Filter}
-	rows, err := db.Query(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	// The single statement sees both the candidate IDs and their contents at
-	// one MVCC snapshot. It needs no row lock against renewals or execution.
 	reply := &pb.ListPlacementsResponse{}
-	var lastToken []byte
-	size := 0
-	for rows.Next() {
-		if len(reply.Placements) == limit {
-			reply.NextPageToken = lastToken
-			break
-		}
-		id, entry, err := scanPlacement(rows)
+	err = beginStorageTx(ctx, db, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		filter.PageToken = id
-		token, err := proto.Marshal(filter)
-		if err != nil {
-			return nil, ErrPlacementIntegrity
-		}
-		nextSize := size + protowire.SizeTag(1) + protowire.SizeBytes(proto.Size(entry))
-		if nextSize+protowire.SizeTag(2)+protowire.SizeBytes(len(token)) > MaxRPCBytes {
-			if len(reply.Placements) == 0 {
-				return nil, ErrPlacementFrame
+		defer rows.Close()
+
+		// The single statement sees both the candidate IDs and their contents at
+		// one MVCC snapshot. It needs no row lock against renewals or execution.
+
+		var lastToken []byte
+		size := 0
+		for rows.Next() {
+			if len(reply.Placements) == limit {
+				reply.NextPageToken = lastToken
+				break
 			}
-			reply.NextPageToken = lastToken
-			break
+			id, entry, err := scanPlacement(rows)
+			if err != nil {
+				return err
+			}
+			filter.PageToken = id
+			token, err := proto.Marshal(filter)
+			if err != nil {
+				return ErrPlacementIntegrity
+			}
+			nextSize := size + protowire.SizeTag(1) + protowire.SizeBytes(proto.Size(entry))
+			if nextSize+protowire.SizeTag(2)+protowire.SizeBytes(len(token)) > MaxRPCBytes {
+				if len(reply.Placements) == 0 {
+					return ErrPlacementFrame
+				}
+				reply.NextPageToken = lastToken
+				break
+			}
+			reply.Placements = append(reply.Placements, entry)
+			size, lastToken = nextSize, token
 		}
-		reply.Placements = append(reply.Placements, entry)
-		size, lastToken = nextSize, token
-	}
-	if err := rows.Err(); err != nil {
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return reply, nil

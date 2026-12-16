@@ -25,7 +25,10 @@ var transferSchema string
 //go:embed placement_indexes.sql
 var placementIndexSchema string
 
-var migrations = [...]string{initialSchema, reservationSchema, initialRevisionSchema, transferSchema, placementIndexSchema}
+//go:embed sync_markers.sql
+var syncMarkerSchema string
+
+var migrations = [...]string{initialSchema, reservationSchema, initialRevisionSchema, transferSchema, placementIndexSchema, syncMarkerSchema}
 
 func Check(ctx context.Context, db *pgxpool.Pool) error {
 	var version int
@@ -39,7 +42,7 @@ func Check(ctx context.Context, db *pgxpool.Pool) error {
 }
 
 func Migrate(ctx context.Context, db *pgxpool.Pool) error {
-	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+	return beginStorageTx(ctx, db, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		// Serialize schema setup across all Storage processes using this database.
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(4478296455049956369)"); err != nil {
 			return err
