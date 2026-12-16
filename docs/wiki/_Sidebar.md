@@ -1,4 +1,6 @@
 - [Главная](Home.md)
+- [Состояние приёмки](Acceptance.md)
+- [Локальный стенд](../../deploy/README.md)
 - [Vision](Vision.md)
 - [Технические решения MVP](Technical-Decisions.md)
 - [Архитектура MVP](Architecture-MVP.md)

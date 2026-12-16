@@ -1,0 +1,6 @@
+**
+!api/proto/**
+!execution/**
+execution/target
+execution/results
+execution/bench

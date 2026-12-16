@@ -1,0 +1,57 @@
+name: Integration
+on:
+  pull_request:
+    paths: ['api/**', 'storage/**', 'routing/**', 'execution/**', 'deploy/**', 'compose.yaml', '.github/workflows/integration.yml']
+  push:
+    branches: [main]
+    paths: ['api/**', 'storage/**', 'routing/**', 'execution/**', 'deploy/**', 'compose.yaml', '.github/workflows/integration.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: 4
+      RUSTY_V8_ARCHIVE_SHA256: c5182b69b5530da17d086a99deb595509af439cc26cc3612713087ebd75b7894
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: |
+            routing/go.sum
+            storage/go.sum
+      - name: Собрать исполнитель
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler libprotobuf-dev libclang-dev
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup default 1.98.1
+          cargo build --manifest-path execution/Cargo.toml --locked --bin duro-worker
+      - name: Проверить внешний контракт, HRW и размещение по нагрузке
+        run: python3 storage/e2e/run.py --artifacts "$RUNNER_TEMP/gateway"
+      - name: Остановить исполнитель 10 раз до записи и 10 раз до ответа
+        run: python3 storage/e2e/check.py --worker execution/target/debug/duro-worker
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-postgres
+          path: ${{ runner.temp }}/gateway
+          if-no-files-found: warn
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Проверить общий стенд, метрики, отказы и перезапуск
+        shell: bash
+        run: python3 deploy/check.py | tee "$RUNNER_TEMP/compose.log"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: compose-check
+          path: ${{ runner.temp }}/compose.log

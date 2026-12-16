@@ -2,9 +2,9 @@
 
 [Эпик #4](https://github.com/duro-d/duro/issues/4) · [Подключение хранения](INTEGRATION.md) · [Сборка](README.md) · [Измерения](bench/REPORT.md)
 
-**Итог независимой проверки.** Исполнитель готов к проверке совместимости с #5. На одной машине проверены все семь RPC [WorkerService](../api/proto/duro/v1/worker.proto) и пять RPC [ExecutionStateService](../api/proto/duro/v1/execution_state.proto) с адаптером в памяти. Рабочий бинарный файл собирается без адаптера. Открытых воспроизведённых дефектов исполнения после исправлений не выявлено. Для приёмки системы нужны согласование #2, реализация #5 и испытания #18 и #19.
+**Статус.** [Контракт v0](../api/README.md) принят. Семь RPC WorkerService и пять RPC ExecutionStateService проверены с адаптером. [Интеграция с PostgreSQL](../storage/e2e/results/README.md) прошла для HRW и load. [Общий стенд](../deploy/README.md) проверяет отказ владельца и primary. Ниже сохранены исходные измерения независимой проверки. Полная приёмка требует #18 и #19.
 
-Границы ответственности взяты из [плана](../docs/wiki/Development-Plan.md), [архитектуры](../docs/wiki/Architecture-MVP.md), [модели объекта](../docs/wiki/concepts/Concepts-Object.md), [правил операций](../docs/wiki/Functional-Requirements.md) и [NFR](../docs/wiki/Nonfunctional-Requirements.md). Ветви компонентов #46, #47 и #48 соответствуют деревьям runtime, scheduler и state в [#49](https://github.com/duro-d/duro/pull/49). Для проверки итоговой версии нужны последовательно #49, [#52](https://github.com/duro-d/duro/pull/52) и `execution/state-readiness` (#50). API совпадает с [#40](https://github.com/duro-d/duro/pull/40). [RFC 002](https://github.com/duro-d/duro/pull/41) и #40 ожидают согласования.
+Границы ответственности заданы [планом](../docs/wiki/Development-Plan.md), [RFC 002](../docs/rfc/002-object-execution.md) и [контрактом](../api/execution-state.md).
 
 ## Как повторить
 

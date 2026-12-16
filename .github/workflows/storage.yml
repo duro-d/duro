@@ -1,0 +1,53 @@
+name: Storage
+on:
+  pull_request:
+    paths: ['api/**', 'storage/**', '.github/workflows/storage.yml']
+  push:
+    branches: [main]
+    paths: ['api/**', 'storage/**', '.github/workflows/storage.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: storage/go.sum
+      - working-directory: storage
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./...
+      - name: Проверить два сервиса на одной БД, гонки и перегрузку
+        run: python3 storage/e2e/check.py
+      - name: Проверить потерю БД и возврат готовности
+        working-directory: storage
+        env:
+          DURO_STORAGE_TEST_ADDRESS: 127.0.0.1:7100
+          DURO_STORAGE_TEST_HTTP_ADDRESS: 127.0.0.1:7101
+          DURO_STORAGE_TEST_READINESS_PROJECT: duro-storage-readiness
+        run: |
+          export COMPOSE_PROJECT_NAME=$DURO_STORAGE_TEST_READINESS_PROJECT
+          trap 'docker compose down -v' EXIT
+          docker compose up --build -d
+          go test ./cmd/storage -run '^TestReadinessOnDatabaseLoss$' -v -count=1
+
+  patroni:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: storage
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: storage/go.sum
+      - name: Проверить синхронную фиксацию, смену primary и восстановление под нагрузкой
+        run: bash e2e/patroni.sh

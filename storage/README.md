@@ -1,5 +1,7 @@
 # Storage
 
+[Общий стенд трёх модулей, Grafana и проверка отказов](../deploy/README.md)
+
 Локальный стенд задачи [#55](https://github.com/duro-d/duro/issues/55) поднимает PostgreSQL 18, применяет миграцию и запускает gRPC на `127.0.0.1:7100`.
 
 Из папки `storage`:

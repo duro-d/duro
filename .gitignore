@@ -1,0 +1,3 @@
+# Local Compose credentials and Python test imports
+.env
+__pycache__/
