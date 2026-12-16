@@ -42,7 +42,7 @@ func run(ctx context.Context, address, dsn string) error {
 	}
 	defer listener.Close()
 
-	server := grpc.NewServer(grpc.MaxRecvMsgSize(4<<20), grpc.MaxSendMsgSize(4<<20))
+	server := grpc.NewServer(grpc.MaxRecvMsgSize(database.MaxRPCBytes), grpc.MaxSendMsgSize(database.MaxRPCBytes))
 	service := &storageRPC{db: db}
 	pb.RegisterPlacementServiceServer(server, service)
 	pb.RegisterExecutionStateServiceServer(server, service)
