@@ -1,0 +1,103 @@
+name: duro-storage-ha
+
+x-etcd: &etcd
+  image: quay.io/coreos/etcd:v3.5.21
+  entrypoint: ["/usr/local/bin/etcd"]
+
+x-patroni: &patroni
+  image: duro-storage-patroni:4.1.6-pg18
+  depends_on: [etcd1, etcd2, etcd3]
+  stop_grace_period: 25s
+
+services:
+  etcd1:
+    <<: *etcd
+    command:
+      - --name=etcd1
+      - --advertise-client-urls=http://etcd1:2379
+      - --initial-advertise-peer-urls=http://etcd1:2380
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+      - --initial-cluster-state=new
+      - --data-dir=/etcd
+    volumes:
+      - etcd1:/etcd
+  etcd2:
+    <<: *etcd
+    command:
+      - --name=etcd2
+      - --advertise-client-urls=http://etcd2:2379
+      - --initial-advertise-peer-urls=http://etcd2:2380
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+      - --initial-cluster-state=new
+      - --data-dir=/etcd
+    volumes:
+      - etcd2:/etcd
+  etcd3:
+    <<: *etcd
+    command:
+      - --name=etcd3
+      - --advertise-client-urls=http://etcd3:2379
+      - --initial-advertise-peer-urls=http://etcd3:2380
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+      - --initial-cluster-state=new
+      - --data-dir=/etcd
+    volumes:
+      - etcd3:/etcd
+  pg1:
+    <<: *patroni
+    environment:
+      PATRONI_NAME: pg1
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg1:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg1:5432
+    volumes:
+      - pg1:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5601:5432"
+      - "127.0.0.1:5801:8008"
+  pg2:
+    <<: *patroni
+    environment:
+      PATRONI_NAME: pg2
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg2:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg2:5432
+    volumes:
+      - pg2:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5602:5432"
+      - "127.0.0.1:5802:8008"
+  pg3:
+    <<: *patroni
+    environment:
+      PATRONI_NAME: pg3
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg3:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg3:5432
+    volumes:
+      - pg3:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5603:5432"
+      - "127.0.0.1:5803:8008"
+  storage:
+    build:
+      context: ..
+      dockerfile: storage/Dockerfile
+    environment:
+      DURO_STORAGE_PATRONI_NODES: >-
+        http://pg1:8008|pg1:5432,http://pg2:8008|pg2:5432,http://pg3:8008|pg3:5432
+      DURO_STORAGE_DATABASE_URL: postgres://postgres:duro-local@pg1:5432/postgres?sslmode=disable
+      DURO_STORAGE_LISTEN: 0.0.0.0:7100
+    ports:
+      - "127.0.0.1:7100:7100"
+
+volumes:
+  etcd1:
+  etcd2:
+  etcd3:
+  pg1:
+  pg2:
+  pg3:
