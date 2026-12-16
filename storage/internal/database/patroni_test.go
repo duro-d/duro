@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
@@ -118,16 +120,37 @@ func TestPatroniDurability(t *testing.T) {
 	}
 	f.compose("stop", asyncName)
 	defer f.compose("start", asyncName)
-	f.ready()
 
-	// Prepare a real object and a committed receipt before fault injection.
+	// A stopped container can refuse connections immediately. Also simulate
+	// an unavailable REST endpoint that accepts requests but never replies.
+	blackhole := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer blackhole.Close()
+	asyncIndex := int(asyncName[len(asyncName)-1] - '1')
+	asyncNode := manager.nodes[asyncIndex]
+	manager.nodes[asyncIndex].api = blackhole.URL
+	health, cancelHealth := context.WithTimeout(ctx, 750*time.Millisecond)
+	err = manager.Check(health)
+	cancelHealth()
+	if err != nil {
+		t.Fatalf("readiness with one silent node: %v", err)
+	}
+
+	// Prepare a real object and a committed receipt with the silent node.
 	id := fmt.Sprintf("patroni-%d", time.Now().UnixNano())
 	op := &pb.CreateOperation{ObjectId: id, RequestId: "init", Type: "HAQuota", Version: "v1", Input: &pb.JsonValue{Utf8: []byte("null")}}
 	var code *pb.CodeRef
 	var owner *pb.Owner
 	token := []byte(id)
 	term := uint64(time.Now().UnixNano()) + (1 << 63)
-	err = f.primaryWork(func(ctx context.Context) error {
+	write, cancelWrite := context.WithTimeout(ctx, 1900*time.Millisecond)
+	defer cancelWrite()
+	bound, err := manager.Bind(write)
+	if err != nil {
+		t.Fatalf("bind with one silent node: %v", err)
+	}
+	err = func(ctx context.Context) error {
 		if err := RegisterControllerTerm(ctx, nil, term); err != nil {
 			return err
 		}
@@ -148,10 +171,22 @@ func TestPatroniDurability(t *testing.T) {
 			Code: code, ExpectedRevision: 1, ReservationToken: token, Changes: []*pb.KeyChange{{Key: "balance", Value: &pb.JsonValue{Utf8: []byte("10")}}},
 			Outcome: haResult("10")})
 		return err
-	})
+	}(bound)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("write with one silent node: %v", err)
 	}
+	read, cancelRead := context.WithTimeout(ctx, 750*time.Millisecond)
+	defer cancelRead()
+	bound, err = manager.Bind(read)
+	if err != nil {
+		t.Fatalf("bind for read with one silent node: %v", err)
+	}
+	snapshot, err := ReadObject(bound, nil, id)
+	if err != nil || string(snapshot.GetKv()["balance"].GetUtf8()) != "10" {
+		t.Fatalf("read with one silent node: %v", err)
+	}
+	manager.nodes[asyncIndex] = asyncNode
+	t.Log("readiness, commit and read succeeded with one silent Patroni node")
 
 	// Pause the only synchronous standby, then cancel a writer in SyncRep.
 	f.compose("pause", syncName)

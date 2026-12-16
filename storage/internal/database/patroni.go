@@ -103,10 +103,20 @@ func (m *PrimaryManager) identify(ctx context.Context, node patroniNode) (primar
 }
 
 func (m *PrimaryManager) discover(ctx context.Context) (primaryIdentity, error) {
+	// Probe peers concurrently within a fraction of the operation budget.
+	// Keep checking for conflicting replies in that window, leaving time
+	// to verify the selected primary and confirm the SQL operation.
+	budget := 200 * time.Millisecond
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline)/3)
+	}
+	probe, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+
 	results := make(chan primaryIdentity, len(m.nodes))
 	for _, node := range m.nodes {
 		go func() {
-			identity, _ := m.identify(ctx, node)
+			identity, _ := m.identify(probe, node)
 			results <- identity
 		}()
 	}
@@ -121,7 +131,7 @@ func (m *PrimaryManager) discover(ctx context.Context) (primaryIdentity, error) 
 		}
 		primary = found
 	}
-	if primary.system == "" {
+	if primary.system == "" || ctx.Err() != nil {
 		return primaryIdentity{}, ErrUnconfirmed
 	}
 	return primary, nil
