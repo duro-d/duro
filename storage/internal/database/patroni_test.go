@@ -248,44 +248,71 @@ func TestPatroniDurability(t *testing.T) {
 	}
 
 	// Interrupt on the precise boundary after the old snapshot has been read.
-	entered, release := make(chan struct{}), make(chan struct{})
-	readResult := make(chan error, 1)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		bound, err := manager.Bind(ctx)
-		if err == nil {
-			err = beginStorageTx(bound, nil, pgx.TxOptions{}, func(tx pgx.Tx) error {
-				var value string
-				err := tx.QueryRow(bound, `SELECT convert_from(value,'UTF8') FROM object_kv
+	pauseSnapshot := func(ctx context.Context) (<-chan error, func()) {
+		t.Helper()
+		entered, release := make(chan struct{}), make(chan struct{})
+		result := make(chan error, 1)
+		go func() {
+			bound, err := manager.Bind(ctx)
+			if err == nil {
+				err = beginStorageTx(bound, nil, pgx.TxOptions{}, func(tx pgx.Tx) error {
+					var value string
+					err := tx.QueryRow(bound, `SELECT convert_from(value,'UTF8') FROM object_kv
 					WHERE object_id=(SELECT id FROM objects WHERE object_id=$1) AND key=convert_to('balance','UTF8')`, []byte(id)).Scan(&value)
-				if err != nil {
-					return err
-				}
-				if value != "7" {
-					return fmt.Errorf("old snapshot: %s", value)
-				}
-				close(entered)
-				<-release
-				return nil
-			})
+					if err != nil {
+						return err
+					}
+					if value != "7" {
+						return fmt.Errorf("old snapshot: %s", value)
+					}
+					close(entered)
+					select {
+					case <-release:
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				})
+			}
+			result <- err
+		}()
+		select {
+		case <-entered:
+		case err := <-result:
+			t.Fatalf("snapshot did not reach pause: %v", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("snapshot pause timed out")
 		}
-		readResult <- err
+		return result, func() { close(release) }
+	}
+
+	// Simulate exiting the promotion wait without opening the read barrier.
+	result := func() <-chan error {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		result, _ := pauseSnapshot(ctx)
+		return result
 	}()
 	select {
-	case <-entered:
-	case err := <-readResult:
-		t.Fatalf("snapshot did not reach pause: %v", err)
+	case err := <-result:
+		if !errors.Is(err, ErrUnconfirmed) {
+			t.Fatalf("aborted promotion wait: %v", err)
+		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("snapshot pause timed out")
+		t.Fatal("aborted promotion wait left the snapshot blocked")
 	}
+	t.Log("aborting the promotion wait released the paused read without confirmation")
+
+	snapshotCtx, cancelSnapshot := context.WithCancel(ctx)
+	defer cancelSnapshot()
+	readResult, release := pauseSnapshot(snapshotCtx)
 	f.compose("kill", leader)
 	defer f.compose("start", leader)
 	f.wait("standby promoted on a newer timeline", func(ctx context.Context) bool {
 		next, err := manager.discover(ctx)
 		return err == nil && next.timeline > primary.timeline && next.node != primary.node
 	})
-	close(release)
+	release()
 	if err := <-readResult; !errors.Is(err, ErrUnconfirmed) {
 		t.Fatalf("old snapshot confirmed after promotion: %v", err)
 	}
