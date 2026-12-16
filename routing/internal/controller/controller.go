@@ -42,10 +42,13 @@ type Controller struct {
 	polls    map[string]observation
 	polled   time.Time
 
-	fallbacks  atomic.Uint64
-	moves      atomic.Uint64
-	recoveries atomic.Uint64
-	readings   atomic.Pointer[[]workerReading]
+	scanNanos    atomic.Int64
+	renewed      atomic.Uint64
+	scanFailures atomic.Uint64
+	fallbacks    atomic.Uint64
+	moves        atomic.Uint64
+	recoveries   atomic.Uint64
+	readings     atomic.Pointer[[]workerReading]
 }
 
 type completedMove struct {
@@ -319,3 +322,12 @@ func (c *Controller) choose(objectID string, polls []observation, exclude string
 	}
 	return d.WorkerID, nil
 }
+
+// RenewalDuration includes discovery and all workers in the last sweep.
+func (c *Controller) RenewalDuration() time.Duration { return time.Duration(c.scanNanos.Load()) }
+
+// Renewed counts current leases returned by Storage, including a previously extended lease.
+func (c *Controller) Renewed() uint64 { return c.renewed.Load() }
+
+// RenewalFailures counts failed page scans, confirmations and renewal RPCs.
+func (c *Controller) RenewalFailures() uint64 { return c.scanFailures.Load() }

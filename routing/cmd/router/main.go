@@ -101,6 +101,8 @@ func run(ctx context.Context) error {
 		name string
 		f    func() float64
 	}{
+		{"renewed_leases_total", func() float64 { return float64(ctrl.Renewed()) }},
+		{"renewal_failures_total", func() float64 { return float64(ctrl.RenewalFailures()) }},
 		{"recoveries_total", func() float64 { return float64(ctrl.Recoveries()) }},
 		{"cache_hits_total", func() float64 { return float64(api.Stats().Hits) }},
 		{"cache_misses_total", func() float64 { return float64(api.Stats().Misses) }},
@@ -110,6 +112,7 @@ func run(ctx context.Context) error {
 	} {
 		reg.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "duro_routing_" + metric.name, Help: metric.name}, metric.f))
 	}
+	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "duro_routing_renewal_scan_seconds", Help: "Duration of the last lease sweep across all workers."}, func() float64 { return ctrl.RenewalDuration().Seconds() }))
 	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "duro_routing_cache_entries", Help: "Current number of cached routes."}, func() float64 { return float64(api.Stats().Entries) }))
 	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "duro_routing_is_controller", Help: "One for the elected router.", ConstLabels: prometheus.Labels{"policy": *policy}}, func() float64 {
 		if ctrl.IsLeader() {

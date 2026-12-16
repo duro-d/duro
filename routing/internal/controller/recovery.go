@@ -185,26 +185,47 @@ func (c *Controller) renewLoop(s *session) {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
+		start := time.Now()
 		ctx, done := context.WithTimeout(s.ctx, rpcTimeout)
 		workers, err := c.dir.Workers(ctx)
 		done()
 		if err == nil {
-			parallel(s.ctx, workers, recoveryWorkers, func(id string) {
-				_ = c.scan(s.ctx, workerFilter(id), func(entries []*pb.PlacementEntry) {
-					// The RPC contract caps ConfirmAssignments at 128 even if a
-					// peer sends a larger page than requested.
-					for len(entries) > 0 {
-						n := min(len(entries), pageSize)
-						c.renew(s, id, entries[:n])
-						entries = entries[n:]
-					}
-				})
-			})
+			parallel(s.ctx, workers, recoveryWorkers, func(id string) { c.renewWorker(s, id) })
+		} else {
+			c.scanFailures.Add(1)
 		}
+		c.scanNanos.Store(int64(time.Since(start)))
 		select {
 		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
+		}
+	}
+}
+
+// The cursor uses immutable object IDs. Reading the next page need not
+// wait for the preceding CAS. Keep at most one page ahead and always
+// finish this worker's renewals before starting another sweep.
+func (c *Controller) renewWorker(s *session, id string) {
+	pages := make(chan []*pb.PlacementEntry)
+	go func() {
+		defer close(pages)
+		err := c.scan(s.ctx, workerFilter(id), func(entries []*pb.PlacementEntry) {
+			select {
+			case pages <- entries:
+			case <-s.ctx.Done():
+			}
+		})
+		if err != nil {
+			c.scanFailures.Add(1)
+		}
+	}()
+	for entries := range pages {
+		// Also cap oversized pages returned by a non-conforming peer.
+		for len(entries) > 0 && s.ctx.Err() == nil {
+			n := min(len(entries), pageSize)
+			c.renew(s, id, entries[:n])
+			entries = entries[n:]
 		}
 	}
 }
@@ -227,12 +248,14 @@ func (c *Controller) renew(s *session, id string, entries []*pb.PlacementEntry) 
 	ctx, done := context.WithTimeout(s.ctx, rpcTimeout)
 	w, err := c.dir.Worker(ctx, id)
 	if err != nil {
+		c.scanFailures.Add(1)
 		done()
 		return
 	}
 	reply, err := w.ConfirmAssignments(ctx, req)
 	done()
 	if err != nil || reply.GetWorkerId() != id {
+		c.scanFailures.Add(1)
 		return
 	}
 	var confirmed []*pb.LeaseRenewal
@@ -252,9 +275,18 @@ func (c *Controller) renew(s *session, id string, entries []*pb.PlacementEntry) 
 			continue
 		}
 		ctx, done := context.WithTimeout(s.ctx, rpcTimeout)
-		_, err := c.store.RenewLeases(ctx, &pb.RenewLeasesRequest{ControllerTerm: s.term, Renewals: confirmed[:n]})
+		response, err := c.store.RenewLeases(ctx, &pb.RenewLeasesRequest{ControllerTerm: s.term, Renewals: confirmed[:n]})
 		done()
 		s.check(err)
+		if err != nil {
+			c.scanFailures.Add(1)
+		} else {
+			for _, entry := range response.GetResults() {
+				if entry.GetCurrent() != nil {
+					c.renewed.Add(1)
+				}
+			}
+		}
 		confirmed = confirmed[n:]
 	}
 }

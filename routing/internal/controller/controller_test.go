@@ -600,3 +600,56 @@ func TestMetricsExcludeExpiredAndDepartedSamples(t *testing.T) {
 		t.Fatalf("duplicate finish counted %d/%d", moves, c.Recoveries())
 	}
 }
+
+type pipelineStore struct {
+	renewalStore
+	reads atomic.Int32
+}
+
+func (p *pipelineStore) ListPlacements(ctx context.Context, r *pb.ListPlacementsRequest, _ ...grpc.CallOption) (*pb.ListPlacementsResponse, error) {
+	n := p.reads.Add(1)
+	lease := &pb.OwnerLease{Owner: &pb.Owner{WorkerId: "w", ObjectId: fmt.Sprint(n), Epoch: 1}, LeaseUntil: timestamppb.Now()}
+	response := &pb.ListPlacementsResponse{Placements: []*pb.PlacementEntry{{Assignment: &pb.PlacementEntry_Assigned{Assigned: lease}}}}
+	if n < 3 {
+		response.NextPageToken = []byte{byte(n)}
+	}
+	return response, nil
+}
+
+func TestRenewalReadsAtMostOnePageAhead(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			store := new(pipelineStore)
+			gate := make(chan struct{})
+			c, s := activeController(t, store, directory{"w": worker{confirm: func(req *pb.ConfirmAssignmentsRequest) (*pb.ConfirmAssignmentsResponse, error) {
+				<-gate
+				return &pb.ConfirmAssignmentsResponse{WorkerId: "w", Confirmed: req.Assignments}, nil
+			}}})
+			done := make(chan struct{})
+			go func() { c.renewWorker(s, "w"); close(done) }()
+			synctest.Wait()
+			if store.reads.Load() != 2 {
+				t.Fatalf("reads while confirmation blocked: %d", store.reads.Load())
+			}
+			if cancel {
+				s.cancel()
+			}
+			close(gate)
+			<-done
+			if cancel {
+				if len(store.batches) != 0 {
+					t.Fatal("renewal after cancellation")
+				}
+				return
+			}
+			if len(store.batches) != 3 {
+				t.Fatalf("batches %d", len(store.batches))
+			}
+			for i, b := range store.batches {
+				if b.Renewals[0].Owner.ObjectId != fmt.Sprint(i+1) {
+					t.Fatalf("out of order: %v", b)
+				}
+			}
+		})
+	}
+}
