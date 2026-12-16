@@ -51,3 +51,25 @@ func TestDeepValidContractValue(t *testing.T) {
 		t.Fatal("deep valid JSON must keep its numeric value")
 	}
 }
+
+func TestDeepObjectsAndMalformedContainers(t *testing.T) {
+	wrap := func(s string) *pb.JsonValue { return &pb.JsonValue{Utf8: []byte(s)} }
+	prefix, suffix := strings.Repeat("{\"x\":[", 6_000), strings.Repeat("]}", 6_000)
+	left := wrap(prefix + "\"value\"" + suffix)
+	if !Valid(left) || !Equal(left, wrap(prefix+"\"\\u0076alue\""+suffix)) {
+		t.Fatal("deep mixed containers must compare structurally")
+	}
+	if Equal(left, wrap(prefix+"0"+suffix)) || Equal(left, wrap("[]")) {
+		t.Fatal("different values must remain unequal")
+	}
+	for _, invalid := range []string{
+		prefix + "1" + suffix[:len(suffix)-1],
+		prefix + "1," + suffix,
+		prefix + "1] , \"\\u0078\": []}" + suffix[2:],
+		"{}[]", "[1 2]", "{\"x\" true}", "[1+2]", "[+1]",
+	} {
+		if Valid(wrap(invalid)) {
+			t.Fatalf("accepted malformed JSON of length %d", len(invalid))
+		}
+	}
+}
