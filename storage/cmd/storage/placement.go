@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	pb "github.com/duro-d/duro/api/gen/go/duro/v1"
-	"github.com/duro-d/duro/api/jsonvalue"
+
 	"github.com/duro-d/duro/storage/internal/database"
 	"google.golang.org/grpc/codes"
 )
@@ -20,17 +20,11 @@ func (s *storageRPC) RegisterControllerTerm(ctx context.Context, req *pb.Registe
 }
 
 func (s *storageRPC) ReserveCreate(ctx context.Context, req *pb.ReserveCreateRequest) (*pb.ReserveCreateResponse, error) {
-	op := req.GetOperation()
-	if op.GetObjectId() == "" || op.GetRequestId() == "" || op.GetType() == "" ||
-		op.GetVersion() == "" || op.GetInput() == nil || req.GetTargetWorkerId() == "" ||
-		len(req.GetReservationToken()) == 0 {
-		return nil, rpcError(codes.InvalidArgument, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT)
+	if err := validateCreateOperation(req.GetOperation()); err != nil {
+		return nil, err
 	}
-	if len(op.ObjectId)+len(op.RequestId)+len(op.Type)+len(op.Version)+len(op.Input.Utf8) > maxOperationBytes {
-		return nil, rpcError(codes.ResourceExhausted, pb.ErrorCode_ERROR_CODE_LIMIT_EXCEEDED)
-	}
-	if !jsonvalue.Valid(op.Input) {
-		return nil, rpcError(codes.InvalidArgument, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT)
+	if req.GetTargetWorkerId() == "" || len(req.GetReservationToken()) == 0 {
+		return nil, invalidExecution()
 	}
 	response, err := database.ReserveCreate(ctx, s.db, req)
 	if err != nil {
@@ -63,7 +57,11 @@ func placementError(ctx context.Context, method string, err error) error {
 		return rpcError(codes.AlreadyExists, pb.ErrorCode_ERROR_CODE_REQUEST_ID_CONFLICT)
 	case errors.Is(err, database.ErrObjectExists):
 		return rpcError(codes.AlreadyExists, pb.ErrorCode_ERROR_CODE_OBJECT_ALREADY_EXISTS)
-	case errors.Is(err, database.ErrCreatePending), errors.Is(err, database.ErrEpochExhausted):
+	case errors.Is(err, database.ErrObjectNotFound):
+		return rpcError(codes.NotFound, pb.ErrorCode_ERROR_CODE_NOT_FOUND)
+	case errors.Is(err, database.ErrKVLimit):
+		return executionLimit()
+	case errors.Is(err, database.ErrCreatePending), errors.Is(err, database.ErrEpochExhausted), errors.Is(err, database.ErrRevisionExhausted):
 		return rpcError(codes.Unavailable, pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 	default:
 		return databaseError(ctx, method, err)
