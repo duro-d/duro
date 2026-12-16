@@ -191,6 +191,12 @@ func (d *driver) run(w *csv.Writer) {
 		for j := range rate {
 			due := start.Add(time.Duration(s)*time.Second + time.Duration(j)*time.Second/time.Duration(rate))
 			id := d.object(r, s)
+			// At NFR scale random sampling alone can miss the transferred
+			// object for the entire recovery interval. Include one probe per
+			// second in the offered stream, keeping the 80/20 split.
+			if (d.scenario == "move" || d.scenario == "failure") && d.active >= 1000 && j == 0 {
+				id = 0
+			}
 			seq := i
 			i++
 			read := seq%5 == 4
