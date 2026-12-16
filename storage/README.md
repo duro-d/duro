@@ -16,4 +16,6 @@ docker compose logs migrate storage
 
 Для интеграционного теста задай `DURO_STORAGE_TEST_ADDRESS=127.0.0.1:7100` и выполни `go test ./cmd/storage -run TestPackageRPC -count=1` из папки `storage` при запущенном стенде.
 
+Для проверки первого владения запусти два экземпляра Storage на одной тестовой БД, задай адреса в `DURO_STORAGE_TEST_ADDRESS` и `DURO_STORAGE_TEST_PEER_ADDRESS` и выполни `go test ./cmd/storage -run ^TestCreateReservationRPC$ -count=1`. Тест регистрирует новый срок контроллера и создаёт резервы, поэтому используй отдельную тестовую базу.
+
 Для запуска вне Compose задай `DURO_STORAGE_DATABASE_URL` и выполни `go run ./cmd/storage -migrate`, затем `go run ./cmd/storage`. Адрес можно изменить через `DURO_STORAGE_LISTEN`. Учётные данные из Compose предназначены для локальной разработки.
