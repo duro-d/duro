@@ -23,16 +23,22 @@ def pack(root, output):
         for folder in (
             "base",
             "after",
+            "final/after",
             "long/base",
             "long/after",
             "hot/base",
             "hot/after",
             "large/after",
+            "retry/base",
+            "retry/after",
+            "owner/after",
         ):
             for path in sorted((root / folder).glob("*/*")):
-                if path.name in {"done.json", "prepare.jsonl"} and path.is_file():
+                if path.name in {"done.json", "prepare.jsonl", "plan.json"} and path.is_file():
                     add(archive, path, path.relative_to(root))
-                if not path.is_dir() or not (path.parent / "done.json").is_file():
+                if not path.is_dir() or not (
+                    (path.parent / "done.json").is_file() or (path / "diagnostic.json").is_file()
+                ):
                     continue
                 for file in sorted(path.iterdir()):
                     if file.name in {
@@ -40,6 +46,7 @@ def pack(root, output):
                         "config.json",
                         "stats.json",
                         "verified.json",
+                        "diagnostic.json",
                     } or file.name.endswith(".csv.gz"):
                         add(archive, file, file.relative_to(root))
         for name in ("scale.gz", "scale-opt.gz"):

@@ -51,6 +51,27 @@ class CheckTrace(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "stale"):
             history([("r", earlier)])
 
+    def test_failed_window_requires_stable_receipts_and_public_balances(self):
+        from failed import validate as diagnostic
+
+        path = self.trace("0,0,invoke,0,1,2,OK,999999999\n1,0,invoke,3,4,50,UNAVAILABLE,-1\n")
+        result = {
+            "unchanged": True,
+            "initial": {0: INITIAL},
+            "final": {0: INITIAL - 1},
+            "receipts": [["b0", "r0"]],
+        }
+        files = [("r", path)]
+        for change in (
+            {"unchanged": False},
+            {"final": {0: INITIAL}},
+            {"receipts": [["b0", "r1"]]},
+            {"receipts": [["b0", "r0"], ["b0", "r0"]]},
+        ):
+            with self.assertRaises(AssertionError):
+                diagnostic(dict(result, **change), files)
+        diagnostic(result, files)
+
     def test_duplicate_or_lost_spend(self):
         for values, after in [([9, 9], 8), ([9, 8], 7), ([8], 9)]:
             with self.assertRaises(AssertionError):

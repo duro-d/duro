@@ -158,6 +158,14 @@ def point(lab, path, cfg, balances, index, workers):
     print(path.name, summary["success"], summary["p99"], summary["outcomes"], flush=True)
     summary.update(start=start, event=event, before=before, after=after)
     (path / "stats.json").write_text(json.dumps(summary))
+    # Avoid injecting another large workload after a catastrophic outage.
+    # The receipt snapshot covers the whole project, so only use it on
+    # the first point. It cannot turn a failed run into a completed one.
+    if index == 0 and summary["outcomes"]["error"] >= 10000:
+        from failed import capture
+
+        capture(lab, path, balances, files)
+        raise RuntimeError("mass failure, see diagnostic.json")
     reconcile(lab, files, balances, cfg["iterations"], cfg["seed"], path / "verified.json")
 
 
@@ -289,6 +297,7 @@ def main():
                 assert json.loads(marker.read_text()) == points
                 continue
             first = points[0]
+            (group / "plan.json").write_text(json.dumps(points))
             count = first["workers"]
             lab = Lab(
                 Path(tmp),

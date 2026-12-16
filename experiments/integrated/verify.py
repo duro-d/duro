@@ -157,9 +157,12 @@ def reconcile(lab, files, balances, iterations, seed, output):
     }
     try:
         with ThreadPoolExecutor(8) as pool:
-            for answer in pool.map(resolve, unresolved):
-                result["resolved"].append(answer)
-                result["unresolved"] -= 1
+            # map() eagerly submits every job on Python 3.11. Stop dispatching
+            # promptly if an unavailable owner prevents resolution.
+            for start in range(0, len(unresolved), 8):
+                for answer in pool.map(resolve, unresolved[start : start + 8]):
+                    result["resolved"].append(answer)
+                    result["unresolved"] -= 1
             result["final"] = dict(pool.map(read, balances))
     finally:
         if result["unresolved"]:
