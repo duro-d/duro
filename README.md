@@ -172,4 +172,4 @@ flowchart TD
 | Подключить приложение | [Go SDK](routing/sdk/) · [Операции и коды ошибок](docs/wiki/Functional-Requirements.md) |
 | Настроить стенд | [Docker Compose](deploy/README.md) · [Отказы и восстановление](storage/observability/recovery.md) |
 | Изучить устройство Duro | [Архитектура MVP](docs/wiki/Architecture-MVP.md) · [RFC модулей](docs/rfc/) |
-| Оценить готовность | [Матрица приёмки](docs/wiki/Acceptance.md) · [Методика измерений](docs/wiki/requirements/nonfunctional/NFR-05.md) |
+| Оценить готовность | [Локальные измерения](experiments/integrated/REPORT.md) · [Матрица приёмки](docs/wiki/Acceptance.md) · [Методика измерений](docs/wiki/requirements/nonfunctional/NFR-05.md) |

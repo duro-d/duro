@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="226" viewBox="0 0 760 226">
+<rect width="760" height="226" fill="#fafafa"/>
+<g font-family="sans-serif" fill="#1e293b" font-size="16">
+<text x="20" y="30" font-size="19" font-weight="bold">Подтверждения в секунду при входе 320/с</text>
+<text x="20" y="55">HRW · 2 исполнителя · медиана и диапазон трёх окон по 20 с</text>
+<text x="20" y="110">До</text>
+<rect x="95" y="89" width="372.07500000000005" height="32" fill="#66758a"/>
+<path d="M 460.17499999999995 105 H 488.82500000000005" stroke="#111827" stroke-width="3"/>
+<text x="590" y="110" font-size="16">248.05 оп/с</text>
+<circle cx="467.07500000000005" cy="105" r="5" fill="#fff" stroke="#111827" stroke-width="2"/>
+<circle cx="488.82500000000005" cy="105" r="5" fill="#fff" stroke="#111827" stroke-width="2"/>
+<circle cx="460.17499999999995" cy="105" r="5" fill="#fff" stroke="#111827" stroke-width="2"/>
+<text x="20" y="174">После</text>
+<rect x="95" y="153" width="443.54999999999995" height="32" fill="#04796c"/>
+<path d="M 530.5250000000001 169 H 574.25" stroke="#111827" stroke-width="3"/>
+<text x="590" y="174" font-size="16">295.70 оп/с</text>
+<circle cx="538.55" cy="169" r="5" fill="#fff" stroke="#111827" stroke-width="2"/>
+<circle cx="574.25" cy="169" r="5" fill="#fff" stroke="#111827" stroke-width="2"/>
+<circle cx="530.5250000000001" cy="169" r="5" fill="#fff" stroke="#111827" stroke-width="2"/>
+</g></svg>
