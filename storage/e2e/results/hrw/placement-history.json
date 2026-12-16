@@ -1,0 +1,22 @@
+[
+  {
+    "object_id": "q",
+    "transition_id": "plan-manual-3bc907cf125fb25992ff1f6be8619f93",
+    "source": "cb89d504-dc41-4e4e-89a0-822d0eb8f306",
+    "source_epoch": 1,
+    "target": "6b672905-ff39-4859-b4ae-8d76a4dab886",
+    "target_epoch": 2,
+    "phase": 3,
+    "is_current": false
+  },
+  {
+    "object_id": "q",
+    "transition_id": "recover-4205c8b393d39cab38313de45788c728",
+    "source": "6b672905-ff39-4859-b4ae-8d76a4dab886",
+    "source_epoch": 2,
+    "target": "cb89d504-dc41-4e4e-89a0-822d0eb8f306",
+    "target_epoch": 3,
+    "phase": 3,
+    "is_current": true
+  }
+]
