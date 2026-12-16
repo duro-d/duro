@@ -24,4 +24,16 @@ docker compose logs migrate storage
 
 Для проверки переноса используй ту же переменную `DURO_STORAGE_TEST_DATABASE_URL` и команду `go test ./cmd/storage -run ^TestTransfer -count=1`. Тесты проверяют отзыв прежних прав, потерю ответа, смену контроллера и замену просроченной цели.
 
+Для проверки продления и обхода задай `DURO_STORAGE_TEST_DATABASE_URL` и выполни `go test ./cmd/storage -run "TestLeaseRenewalRPC|TestPlacementRecoveryRPC" -count=1`. Для замера на отдельной чистой базе также задай `DURO_STORAGE_TEST_LARGE_SCAN=1` и запусти `go test ./cmd/storage -run ^TestPlacementRecoveryLargeScan$ -count=1 -v`.
+
+Контрольный локальный прогон на PostgreSQL 18.7 с 100 000 назначений одного исполнителя и 10 000 просроченных аренд.
+
+| Фильтр | Найдено | Страниц | Время обхода |
+| --- | ---: | ---: | ---: |
+| Исполнитель | 100 000 | 782 | 4,83 с |
+| Просроченные | 10 000 | 79 | 0,51 с |
+
+На запросе первой страницы `EXPLAIN (ANALYZE, BUFFERS)` показал `objects_worker_scan` для исполнителя и `objects_placement_order` для просрочек. Чтобы вернуть 129 строк с учётом проверки следующей страницы, первый план прочитал 130 строк из индекса. Второй прочитал 1 300 строк и отфильтровал 1 170 по сроку аренды.
+
+
 Для запуска вне Compose задай `DURO_STORAGE_DATABASE_URL` и выполни `go run ./cmd/storage -migrate`, затем `go run ./cmd/storage`. Адрес можно изменить через `DURO_STORAGE_LISTEN`. Учётные данные из Compose предназначены для локальной разработки.
