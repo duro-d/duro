@@ -20,4 +20,6 @@ docker compose logs migrate storage
 
 При тех же двух адресах команда `go test ./cmd/storage -run "TestAtomicExecutionRPC|TestInitRejectionAndAbandonRPC|TestCommit.*RPC" -count=1` проверяет снимки, фиксацию KV и квитанций, повторы, отказы и истечение аренды.
 
+Для проверки гонок `ResolveCommit` и `CommitExecution` задай `DURO_STORAGE_TEST_DATABASE_URL` с адресом отдельной тестовой PostgreSQL и выполни `go test ./cmd/storage -run ^TestResolveCommit -count=1`. Тесты применяют миграции, запускают два локальных gRPC-сервера и управляют паузами до записи и после её фиксации.
+
 Для запуска вне Compose задай `DURO_STORAGE_DATABASE_URL` и выполни `go run ./cmd/storage -migrate`, затем `go run ./cmd/storage`. Адрес можно изменить через `DURO_STORAGE_LISTEN`. Учётные данные из Compose предназначены для локальной разработки.
