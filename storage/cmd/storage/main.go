@@ -23,6 +23,7 @@ import (
 type storageRPC struct {
 	pb.UnimplementedPlacementServiceServer
 	pb.UnimplementedExecutionStateServiceServer
+	db *pgxpool.Pool
 }
 
 func run(ctx context.Context, address, dsn string) error {
@@ -42,7 +43,7 @@ func run(ctx context.Context, address, dsn string) error {
 	defer listener.Close()
 
 	server := grpc.NewServer(grpc.MaxRecvMsgSize(4<<20), grpc.MaxSendMsgSize(4<<20))
-	service := &storageRPC{}
+	service := &storageRPC{db: db}
 	pb.RegisterPlacementServiceServer(server, service)
 	pb.RegisterExecutionStateServiceServer(server, service)
 	readiness := health.NewServer()
