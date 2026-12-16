@@ -13,7 +13,7 @@ import (
 	"time"
 
 	pb "github.com/duro-d/duro/api/gen/go/duro/v1"
-	"github.com/duro-d/duro/routing/internal/jsonvalue"
+	"github.com/duro-d/duro/api/jsonvalue"
 )
 
 const (

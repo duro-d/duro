@@ -1,12 +1,14 @@
-// Package jsonvalue compares JSON arguments carried by the routing protocol.
+// Package jsonvalue compares JSON arguments carried by the Duro protocol.
 package jsonvalue
 
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"errors"
+	"io"
 	"math/big"
 	"reflect"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -34,13 +36,58 @@ func Equal(a, b *pb.JsonValue) bool {
 	return err == nil && reflect.DeepEqual(left, right)
 }
 
+var errInvalid = errors.New("invalid UTF-8 JSON")
+
 func parse(raw []byte) (any, error) {
-	if !utf8.Valid(raw) || !json.Valid(raw) {
-		return nil, fmt.Errorf("invalid UTF-8 JSON")
+	if !utf8.Valid(raw) || !pairedSurrogates(raw) {
+		return nil, errInvalid
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
-	return value(d)
+	// Token validates the grammar without the depth limit of json.Valid.
+	v, err := value(d)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, errInvalid
+	}
+	return v, nil
+}
+
+// Go's JSON decoder replaces unpaired UTF-16 escapes with U+FFFD.
+func pairedSurrogates(raw []byte) bool {
+	inString := false
+	for i := 0; i < len(raw); i++ {
+		switch {
+		case raw[i] == '"':
+			inString = !inString
+		case inString && raw[i] == '\\':
+			i++
+			if i >= len(raw) || raw[i] != 'u' {
+				continue
+			}
+			if i+5 > len(raw) {
+				return false
+			}
+			code, err := strconv.ParseUint(string(raw[i+1:i+5]), 16, 16)
+			if err != nil || code >= 0xdc00 && code <= 0xdfff {
+				return false
+			}
+			i += 4
+			if code >= 0xd800 && code <= 0xdbff {
+				if i+7 > len(raw) || raw[i+1] != '\\' || raw[i+2] != 'u' {
+					return false
+				}
+				low, err := strconv.ParseUint(string(raw[i+3:i+7]), 16, 16)
+				if err != nil || low < 0xdc00 || low > 0xdfff {
+					return false
+				}
+				i += 6
+			}
+		}
+	}
+	return true
 }
 
 func value(d *json.Decoder) (any, error) {
@@ -52,7 +99,8 @@ func value(d *json.Decoder) (any, error) {
 	case json.Number:
 		return normalize(string(t)), nil
 	case json.Delim:
-		if t == '{' {
+		switch t {
+		case '{':
 			m := make(map[string]any)
 			for d.More() {
 				key, err := d.Token()
@@ -61,7 +109,7 @@ func value(d *json.Decoder) (any, error) {
 				}
 				s := key.(string)
 				if _, ok := m[s]; ok {
-					return nil, fmt.Errorf("duplicate JSON key")
+					return nil, errors.New("duplicate JSON key")
 				}
 				m[s], err = value(d)
 				if err != nil {
@@ -70,17 +118,20 @@ func value(d *json.Decoder) (any, error) {
 			}
 			_, err = d.Token()
 			return m, err
-		}
-		a := make([]any, 0)
-		for d.More() {
-			child, err := value(d)
-			if err != nil {
-				return nil, err
+		case '[':
+			a := make([]any, 0)
+			for d.More() {
+				child, err := value(d)
+				if err != nil {
+					return nil, err
+				}
+				a = append(a, child)
 			}
-			a = append(a, child)
+			_, err = d.Token()
+			return a, err
+		default:
+			return nil, errInvalid
 		}
-		_, err = d.Token()
-		return a, err
 	default:
 		return t, nil
 	}
