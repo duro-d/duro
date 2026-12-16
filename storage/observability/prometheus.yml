@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 2s
+  scrape_timeout: 1s
+
+scrape_configs:
+  - job_name: duro-storage
+    static_configs:
+      - targets: ["vm1:7101", "vm2:7101", "vm3:7101"]
+  - job_name: duro-routing
+    static_configs:
+      - targets: ["vm1:8081", "vm2:8081", "vm3:8081"]
+  - job_name: duro-worker
+    static_configs:
+      - targets: ["vm1:9200", "vm2:9200", "vm3:9200"]
+  - job_name: patroni
+    static_configs:
+      - targets: ["vm1:8008", "vm2:8008", "vm3:8008"]

@@ -1,0 +1,9 @@
+{"concurrent_writers":6,"confirmed_before":60,"first_confirmed_ms":21484.4569,"interrupted_unconfirmed":6,"last_confirmed_ms":21536.5099,"new_primary":"pg2","new_timeline":4,"old_primary":"pg3","old_timeline":3,"receipts_verified":72,"replayed":6,"restart_and_verify_ms":12789}
+{"attempted":23,"completed":23,"concurrency":1,"elapsed_ms":2073,"operation":"commit","operations_per_s":11.092183666113312,"p50_ms":87.75,"p95_ms":120.5242,"p99_ms":192.2553}
+{"attempted":58,"completed":58,"concurrency":4,"elapsed_ms":2107,"operation":"commit","operations_per_s":27.521613244842808,"p50_ms":122.1805,"p95_ms":299.6268,"p99_ms":309.5747}
+{"attempted":118,"completed":118,"concurrency":8,"elapsed_ms":2077,"operation":"commit","operations_per_s":56.79802573913244,"p50_ms":130.5536,"p95_ms":186.2371,"p99_ms":284.3702}
+{"attempted":134,"completed":134,"concurrency":12,"elapsed_ms":2139,"operation":"commit","operations_per_s":62.63784415872654,"p50_ms":175.3675,"p95_ms":264.7631,"p99_ms":305.7291}
+{"attempted":105,"completed":105,"concurrency":16,"elapsed_ms":2198,"operation":"commit","operations_per_s":47.75164777293136,"p50_ms":312.3928,"p95_ms":434.1758,"p99_ms":459.3145}
+{"attempted":335,"completed":335,"concurrency":4,"elapsed_ms":2015,"operation":"read_local","operations_per_s":166.195572500338,"p50_ms":24.3948,"p95_ms":32.1791,"p99_ms":36.0448}
+{"attempted":111,"completed":111,"concurrency":4,"elapsed_ms":2073,"operation":"read_confirmed","operations_per_s":53.534954008410395,"p50_ms":72.486,"p95_ms":94.5771,"p99_ms":96.4953}
+{"attempted":35,"completed":35,"concurrency":1,"elapsed_ms":2053,"operation":"renew_32","operations_per_s":17.042929923124213,"p50_ms":54.0472,"p95_ms":85.6638,"p99_ms":125.7701}
