@@ -1,0 +1,402 @@
+{
+  "uid": "duro-storage",
+  "title": "Duro · Состояние и путь запроса",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP · попытки в секунду",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{code}}",
+          "expr": "sum by (code) (rate(duro_routing_request_seconds_count[1m]))"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "HTTP и фиксация · задержка",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "HTTP p95",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(duro_routing_request_seconds_bucket[1m])))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "HTTP p99",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(duro_routing_request_seconds_bucket[1m])))"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "COMMIT p99",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(duro_storage_sql_duration_seconds_bucket{kind=\"commit\"}[1m])))"
+        },
+        {
+          "refId": "D",
+          "legendFormat": "Пул p99",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(duro_storage_pool_acquire_duration_seconds_bucket[1m])))"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Состояние · готовность и свежесть статистики",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Готов {{instance}}",
+          "expr": "duro_storage_ready"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Статистика {{instance}}",
+          "expr": "duro_storage_database_stats_available"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "Primary {{instance}}",
+          "expr": "patroni_primary{job=\"patroni\"}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Владение · события за минуту",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Переносы",
+          "expr": "sum(increase(duro_routing_moves_total[1m]))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Восстановления",
+          "expr": "sum(increase(duro_routing_recoveries_total[1m]))"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "Просроченные аренды",
+          "expr": "max(duro_storage_expired_leases and on(instance) (duro_storage_database_stats_available == 1))"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Исполнение · объекты и очередь",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{instance}} · {{kind}}",
+          "expr": "duro_worker_current{kind=~\"waiting|running|objects|ambiguous_commits\"}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Storage · параллельные RPC",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{instance}} · {{class}}",
+          "expr": "duro_storage_rpc_in_flight"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Storage · p99 по RPC",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{method}}",
+          "expr": "histogram_quantile(0.99, sum by (le, method) (rate(duro_storage_rpc_duration_seconds_bucket[1m])))"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Storage · ошибки и отказы в секунду",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{outcome}}",
+          "expr": "sum by (outcome) (rate(duro_storage_rpc_duration_seconds_count{outcome!=\"OK\"}[1m]))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Перегрузка {{class}}",
+          "expr": "sum by (class) (rate(duro_storage_admission_rejected_total[1m])) or vector(0)"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Квитанции с индексами",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Размер таблицы",
+          "expr": "max(duro_storage_receipt_table_bytes and on(instance) (duro_storage_database_stats_available == 1))"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "WAL · счётчик текущего primary, меняется при переключении",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "WAL",
+          "expr": "max(duro_storage_postgres_wal_bytes and on(instance) (duro_storage_database_stats_available == 1))"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "CPU · ядра",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{job}} · {{instance}}",
+          "expr": "rate(process_cpu_seconds_total{job=~\"duro-.+\"}[1m])"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Память · RSS",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "duro-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{job}} · {{instance}}",
+          "expr": "process_resident_memory_bytes{job=~\"duro-.+\"}"
+        }
+      ]
+    }
+  ]
+}

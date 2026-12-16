@@ -75,16 +75,19 @@ func (m *storageMetrics) intercept(ctx context.Context, req any, info *grpc.Unar
 		m.rpc.WithLabelValues(method, outcome).Observe(elapsed.Seconds())
 		// Record only fields selected from the RPC contract, never payloads.
 		var objectID, requestID string
+		var owner *pb.Owner
 		switch r := req.(type) {
 		case *pb.CommitExecutionRequest:
+			owner = r.Owner
 			objectID, requestID = operationLogIDs(r.Operation)
 		case *pb.ResolveCommitRequest:
+			owner = r.Owner
 			objectID, requestID = operationLogIDs(r.Operation)
 		case *pb.LookupOperationRequest:
 			objectID, requestID = operationLogIDs(r)
 		}
 		slog.DebugContext(ctx, "storage rpc", "rpc", method, "outcome", outcome, "duration", elapsed,
-			"object_id", objectID, "request_id", requestID)
+			"object_id", objectID, "request_id", requestID, "worker_id", owner.GetWorkerId(), "epoch", owner.GetEpoch())
 	}
 	return reply, err
 }

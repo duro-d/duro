@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 2s
+  scrape_timeout: 1s
+
+scrape_configs:
+  - job_name: duro-routing
+    static_configs:
+      - targets: ["router:8081"]
+  - job_name: duro-worker
+    static_configs:
+      - targets: ["worker1:9200", "worker2:9200"]
+  - job_name: duro-storage
+    static_configs:
+      - targets: ["storage:7101"]
+  - job_name: patroni
+    static_configs:
+      - targets: ["pg1:8008", "pg2:8008", "pg3:8008"]

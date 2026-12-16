@@ -1,0 +1,129 @@
+name: duro
+
+x-worker: &worker
+  build:
+    context: .
+    dockerfile: execution/Dockerfile
+  depends_on:
+    storage: {condition: service_healthy}
+  environment: &worker-env
+    DURO_ETCD: etcd1:2379,etcd2:2379,etcd3:2379
+    DURO_STATE: http://storage:7100
+    DURO_LISTEN: 0.0.0.0:7200
+    DURO_METRICS: 0.0.0.0:9200
+    DURO_SLOTS: ${DURO_SLOTS:-4}
+    DURO_QUEUE: ${DURO_QUEUE:-1000}
+    DURO_OBJECT_QUEUE: ${DURO_OBJECT_QUEUE:-100}
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9200/readyz"]
+    interval: 3s
+    timeout: 2s
+    retries: 30
+  mem_limit: 2g
+  cpus: 2
+
+services:
+  etcd1:
+    extends: {file: storage/compose.patroni.yaml, service: etcd1}
+  etcd2:
+    extends: {file: storage/compose.patroni.yaml, service: etcd2}
+  etcd3:
+    extends: {file: storage/compose.patroni.yaml, service: etcd3}
+  pg1:
+    extends: {file: storage/compose.patroni.yaml, service: pg1}
+    build: ./storage/patroni
+    pull_policy: build
+    ports: !reset []
+  pg2:
+    extends: {file: storage/compose.patroni.yaml, service: pg2}
+    pull_policy: never
+    ports: !reset []
+  pg3:
+    extends: {file: storage/compose.patroni.yaml, service: pg3}
+    pull_policy: never
+    ports: !reset []
+
+  storage:
+    extends: {file: storage/compose.patroni.yaml, service: storage}
+    ports: !reset []
+    depends_on: [pg1, pg2, pg3]
+    environment:
+      DURO_STORAGE_LOG_LEVEL: ${DURO_STORAGE_LOG_LEVEL:-info}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for i in $$(seq 1 60); do
+          if storage -migrate; then exec storage; fi
+          sleep 2
+        done
+        exit 1
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7101/readyz"]
+      interval: 3s
+      timeout: 2s
+      retries: 60
+
+  worker1:
+    <<: *worker
+    environment:
+      <<: *worker-env
+      DURO_ADVERTISE: worker1:7200
+  worker2:
+    <<: *worker
+    environment:
+      <<: *worker-env
+      DURO_ADVERTISE: worker2:7200
+
+  router:
+    build:
+      context: .
+      dockerfile: routing/Dockerfile
+    depends_on:
+      worker1: {condition: service_healthy}
+      worker2: {condition: service_healthy}
+    ports:
+      - "127.0.0.1:${DURO_PORT:-8080}:8080"
+    environment:
+      DURO_TOKEN: ${DURO_TOKEN:?Set DURO_TOKEN}
+      DURO_CONTROLLER_TOKEN: ${DURO_CONTROLLER_TOKEN:?Set DURO_CONTROLLER_TOKEN}
+    command:
+      - -state=storage:7100
+      - -etcd=etcd1:2379,etcd2:2379,etcd3:2379
+      - -listen=0.0.0.0:8080
+      - -private-listen=0.0.0.0:8081
+      - -advertise=http://router:8081
+      - -policy=${DURO_POLICY:-hrw}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+
+  prometheus:
+    image: prom/prometheus:v3.5.1@sha256:38c3b05c3bc744ff1b0b7b4eb82196026442845e62a1e2073795565da506d7a2
+    ports:
+      - "127.0.0.1:${DURO_PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+
+  grafana:
+    extends: {file: routing/observability/compose.yaml, service: grafana}
+    ports: !override
+      - "127.0.0.1:${DURO_GRAFANA_PORT:-3000}:3000"
+    volumes: !override
+      - ./routing/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./routing/observability/grafana/dashboards/routing.json:/etc/grafana/duro-dashboards/routing.json:ro
+      - ./execution/observability/grafana/dashboards/worker.json:/etc/grafana/duro-dashboards/worker.json:ro
+      - ./storage/observability/storage.json:/etc/grafana/duro-dashboards/storage.json:ro
+      - grafana:/var/lib/grafana
+
+volumes:
+  pg1:
+  pg2:
+  pg3:
+  etcd1:
+  etcd2:
+  etcd3:
+  prometheus:
+  grafana:
