@@ -38,7 +38,8 @@ type PrimaryManager struct {
 	system         string
 	expectedSystem string
 	identity       primaryIdentity
-	pool           *pgxpool.Pool
+	ordinary       *pgxpool.Pool
+	reserved       *pgxpool.Pool
 	retired        sync.WaitGroup
 }
 
@@ -137,13 +138,17 @@ func (m *PrimaryManager) discover(ctx context.Context) (primaryIdentity, error) 
 	return primary, nil
 }
 
+func (m *PrimaryManager) SetTracer(tracer pgx.QueryTracer) {
+	// Configure before the first Bind.
+	m.config.ConnConfig.Tracer = tracer
+}
+
 func (m *PrimaryManager) retireLocked() {
-	if m.pool == nil {
-		return
+	if m.ordinary != nil {
+		m.retired.Go(m.ordinary.Close)
+		m.retired.Go(m.reserved.Close)
+		m.ordinary, m.reserved = nil, nil
 	}
-	old := m.pool
-	m.pool = nil
-	m.retired.Go(old.Close)
 }
 
 func (m *PrimaryManager) Close() {
@@ -157,6 +162,14 @@ func (m *PrimaryManager) Close() {
 // Bind chooses a pool generation for a single RPC. Transaction confirmation
 // still checks that generation on both sides of the database work.
 func (m *PrimaryManager) Bind(ctx context.Context) (context.Context, error) {
+	return m.bind(ctx, false)
+}
+
+func (m *PrimaryManager) BindReserved(ctx context.Context) (context.Context, error) {
+	return m.bind(ctx, true)
+}
+
+func (m *PrimaryManager) bind(ctx context.Context, reserved bool) (context.Context, error) {
 	identity, err := m.discover(ctx)
 	if err != nil {
 		return ctx, ErrUnconfirmed
@@ -168,7 +181,7 @@ func (m *PrimaryManager) Bind(ctx context.Context) (context.Context, error) {
 		identity.timeline < m.identity.timeline {
 		return ctx, ErrUnconfirmed
 	}
-	if m.pool == nil || identity != m.identity {
+	if m.ordinary == nil || identity != m.identity {
 		m.retireLocked()
 		config := m.config.Copy()
 		config.ConnConfig.Host, config.ConnConfig.Port = identity.node.host, identity.node.port
@@ -177,17 +190,21 @@ func (m *PrimaryManager) Bind(ctx context.Context) (context.Context, error) {
 			tlsConfig.ServerName = identity.node.host
 			config.ConnConfig.TLSConfig = tlsConfig
 		}
-		pool, err := pgxpool.NewWithConfig(ctx, config)
+		ordinary, reserve, err := NewPools(ctx, config)
 		if err != nil {
 			return ctx, ErrUnconfirmed
 		}
-		m.identity, m.system, m.pool = identity, identity.system, pool
+		m.identity, m.system = identity, identity.system
+		m.ordinary, m.reserved = ordinary, reserve
 	}
-	pool := m.pool
+	pool := m.ordinary
+	if reserved {
+		pool = m.reserved
+	}
 	verify := func(ctx context.Context, conn *pgx.Conn) error {
 		if err := m.verify(ctx, conn, identity); err != nil {
 			m.mu.Lock()
-			if m.pool == pool {
+			if m.ordinary == pool || m.reserved == pool {
 				m.retireLocked()
 			}
 			m.mu.Unlock()
@@ -195,7 +212,7 @@ func (m *PrimaryManager) Bind(ctx context.Context) (context.Context, error) {
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if m.pool != pool {
+		if m.ordinary != pool && m.reserved != pool {
 			return ErrUnconfirmed
 		}
 		return nil
@@ -225,7 +242,7 @@ func (m *PrimaryManager) verify(ctx context.Context, conn *pgx.Conn, expected pr
 }
 
 func (m *PrimaryManager) Check(ctx context.Context) error {
-	bound, err := m.Bind(ctx)
+	bound, err := m.BindReserved(ctx)
 	if err != nil {
 		return err
 	}
@@ -239,6 +256,14 @@ func (m *PrimaryManager) Check(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+func (m *PrimaryManager) ReadStats(ctx context.Context) (Stats, error) {
+	bound, err := m.BindReserved(ctx)
+	if err != nil {
+		return Stats{}, err
+	}
+	return ReadStats(bound, nil)
 }
 
 func (m *PrimaryManager) Migrate(ctx context.Context) error {

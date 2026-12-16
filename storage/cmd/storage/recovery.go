@@ -12,7 +12,7 @@ func (s *storageRPC) RenewLeases(ctx context.Context, req *pb.RenewLeasesRequest
 	if len(req.GetRenewals()) > database.MaxPlacementBatch {
 		return nil, invalidExecution()
 	}
-	reply, err := database.RenewLeases(ctx, s.db, req)
+	reply, err := database.RenewLeases(ctx, s.reservePool(), req)
 	if errors.Is(err, database.ErrPlacementFrame) {
 		return nil, executionLimit()
 	}

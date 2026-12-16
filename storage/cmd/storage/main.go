@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -14,6 +15,7 @@ import (
 
 	pb "github.com/duro-d/duro/api/gen/go/duro/v1"
 	"github.com/duro-d/duro/storage/internal/database"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -23,21 +25,37 @@ import (
 type storageRPC struct {
 	pb.UnimplementedPlacementServiceServer
 	pb.UnimplementedExecutionStateServiceServer
-	db *pgxpool.Pool
+	db       *pgxpool.Pool
+	reserved *pgxpool.Pool
 }
 
-func run(ctx context.Context, address, dsn string, primary *database.PrimaryManager) error {
+func (s *storageRPC) reservePool() *pgxpool.Pool {
+	if s.reserved != nil {
+		return s.reserved
+	}
+	return s.db
+}
+
+func run(ctx context.Context, address, httpAddress, dsn string, primary *database.PrimaryManager) error {
 	if dsn == "" {
 		return errors.New("DURO_STORAGE_DATABASE_URL is required")
 	}
-	var db *pgxpool.Pool
-	if primary == nil {
-		var err error
-		db, err = pgxpool.New(ctx, dsn)
+	metrics := newStorageMetrics()
+	var db, reserved *pgxpool.Pool
+	if primary != nil {
+		primary.SetTracer(metrics)
+	} else {
+		config, err := pgxpool.ParseConfig(dsn)
+		if err != nil {
+			return errors.New("invalid storage database configuration")
+		}
+		config.ConnConfig.Tracer = metrics
+		db, reserved, err = database.NewPools(ctx, config)
 		if err != nil {
 			return errors.New("invalid storage database configuration")
 		}
 		defer db.Close()
+		defer reserved.Close()
 	}
 
 	listener, err := net.Listen("tcp", address)
@@ -46,43 +64,64 @@ func run(ctx context.Context, address, dsn string, primary *database.PrimaryMana
 	}
 	defer listener.Close()
 
-	options := []grpc.ServerOption{grpc.MaxRecvMsgSize(database.MaxRPCBytes), grpc.MaxSendMsgSize(database.MaxRPCBytes)}
-	if primary != nil {
-		options = append(options, grpc.UnaryInterceptor(bindPrimary(primary)))
+	httpListener, err := net.Listen("tcp", httpAddress)
+	if err != nil {
+		return fmt.Errorf("listen for storage diagnostics: %w", err)
 	}
-	server := grpc.NewServer(options...)
-	service := &storageRPC{db: db}
-	pb.RegisterPlacementServiceServer(server, service)
-	pb.RegisterExecutionStateServiceServer(server, service)
+	defer httpListener.Close()
+
 	readiness := health.NewServer()
 	setReady(readiness, false)
-	healthpb.RegisterHealthServer(server, readiness)
+	server := newStorageServer(db, reserved, primary, readiness, metrics)
+	defer server.Stop()
+	diagnostics := &http.Server{Handler: diagnosticsHandler(readiness, metrics), ReadHeaderTimeout: 2 * time.Second, IdleTimeout: 30 * time.Second}
+	defer diagnostics.Close()
 
+	check := func(ctx context.Context) error { return database.Check(ctx, reserved) }
+	stats := func(ctx context.Context) (database.Stats, error) { return database.ReadStats(ctx, reserved) }
+	if primary != nil {
+		check, stats = primary.Check, primary.ReadStats
+	}
 	probeCtx, cancelProbe := context.WithCancel(ctx)
-	probeDone := make(chan struct{})
+	probeDone, statsDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(probeDone)
-		check := func(ctx context.Context) error { return database.Check(ctx, db) }
-		if primary != nil {
-			check = primary.Check
-		}
-		probeDatabase(probeCtx, check, readiness)
+		probeDatabase(probeCtx, check, readiness, metrics)
+	}()
+	go func() {
+		defer close(statsDone)
+		metrics.pollDatabase(probeCtx, stats)
 	}()
 
-	serveDone := make(chan error, 1)
+	serveDone := make(chan error, 2)
 	go func() { serveDone <- server.Serve(listener) }()
-	slog.Info("storage listening", "address", listener.Addr())
+	go func() { serveDone <- diagnostics.Serve(httpListener) }()
+	slog.Info("storage listening", "address", listener.Addr(), "diagnostics", httpListener.Addr())
 
 	select {
 	case err = <-serveDone:
 	case <-ctx.Done():
-		server.Stop()
-		<-serveDone
 	}
 	cancelProbe()
 	<-probeDone
+	<-statsDone
 	readiness.Shutdown()
 	return err
+}
+
+func newStorageServer(db, reserved *pgxpool.Pool, primary *database.PrimaryManager, readiness *health.Server, metrics *storageMetrics) *grpc.Server {
+	limit := newAdmission(metrics)
+	interceptors := []grpc.UnaryServerInterceptor{metrics.intercept, limit.intercept}
+	if primary != nil {
+		interceptors = append(interceptors, bindPrimary(primary))
+	}
+	server := grpc.NewServer(grpc.MaxRecvMsgSize(database.MaxRPCBytes), grpc.MaxSendMsgSize(database.MaxRPCBytes),
+		grpc.MaxConcurrentStreams(64), grpc.ChainUnaryInterceptor(interceptors...))
+	service := &storageRPC{db: db, reserved: reserved}
+	pb.RegisterPlacementServiceServer(server, service)
+	pb.RegisterExecutionStateServiceServer(server, service)
+	healthpb.RegisterHealthServer(server, readiness)
+	return server
 }
 
 func setReady(readiness *health.Server, ready bool) {
@@ -95,7 +134,7 @@ func setReady(readiness *health.Server, ready bool) {
 	}
 }
 
-func probeDatabase(ctx context.Context, check func(context.Context) error, readiness *health.Server) {
+func probeDatabase(ctx context.Context, check func(context.Context) error, readiness *health.Server, metrics *storageMetrics) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
@@ -103,6 +142,11 @@ func probeDatabase(ctx context.Context, check func(context.Context) error, readi
 		err := check(probe)
 		cancel()
 		setReady(readiness, err == nil)
+		metric := 0.0
+		if err == nil {
+			metric = 1
+		}
+		metrics.ready.Set(metric)
 		select {
 		case <-ctx.Done():
 			return
@@ -141,6 +185,15 @@ func main() {
 	if address == "" {
 		address = "127.0.0.1:7100"
 	}
+	httpAddress := os.Getenv("DURO_STORAGE_HTTP_LISTEN")
+	if httpAddress == "" {
+		httpAddress = "127.0.0.1:7101"
+	}
+	logLevel := slog.LevelInfo
+	if os.Getenv("DURO_STORAGE_LOG_LEVEL") == "debug" {
+		logLevel = slog.LevelDebug
+	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel})))
 	dsn := os.Getenv("DURO_STORAGE_DATABASE_URL")
 	var err error
 	var primary *database.PrimaryManager
@@ -155,10 +208,20 @@ func main() {
 	if *migrateOnly {
 		err = migrate(ctx, dsn, primary)
 	} else {
-		err = run(ctx, address, dsn, primary)
+		err = run(ctx, address, httpAddress, dsn, primary)
 	}
 	if err != nil {
-		slog.Error("storage stopped", "error", err)
+		if *migrateOnly {
+			// Connection and SQL errors can contain database connection details.
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) {
+				slog.Error("storage migration failed", "sqlstate", pgErr.Code)
+			} else {
+				slog.Error("storage migration failed")
+			}
+		} else {
+			slog.Error("storage stopped", "error", err)
+		}
 		os.Exit(1)
 	}
 }

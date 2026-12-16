@@ -24,7 +24,7 @@ func (s *storageRPC) ResolveCommit(ctx context.Context, req *pb.ResolveCommitReq
 		return nil, invalidExecution()
 	}
 
-	reply, err := database.ResolveCommit(ctx, s.db, req)
+	reply, err := database.ResolveCommit(ctx, s.reservePool(), req)
 	if errors.Is(err, database.ErrCommitUnresolved) {
 		return nil, rpcError(codes.Unavailable, pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 	}

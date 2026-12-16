@@ -13,7 +13,7 @@ import (
 const maxOperationBytes = 64 << 10
 
 func (s *storageRPC) RegisterControllerTerm(ctx context.Context, req *pb.RegisterControllerTermRequest) (*pb.RegisterControllerTermResponse, error) {
-	if err := database.RegisterControllerTerm(ctx, s.db, req.GetControllerTerm()); err != nil {
+	if err := database.RegisterControllerTerm(ctx, s.reservePool(), req.GetControllerTerm()); err != nil {
 		return nil, placementError(ctx, "RegisterControllerTerm", err)
 	}
 	return &pb.RegisterControllerTermResponse{}, nil
@@ -39,7 +39,7 @@ func (s *storageRPC) AbandonCreate(ctx context.Context, req *pb.AbandonCreateReq
 		req.GetRequestId() == "" || len(req.GetReservationToken()) == 0 {
 		return nil, rpcError(codes.InvalidArgument, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT)
 	}
-	if err := database.AbandonCreate(ctx, s.db, req); err != nil {
+	if err := database.AbandonCreate(ctx, s.reservePool(), req); err != nil {
 		return nil, placementError(ctx, "AbandonCreate", err)
 	}
 	return &pb.AbandonCreateResponse{}, nil

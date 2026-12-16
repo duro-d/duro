@@ -31,14 +31,16 @@ var syncMarkerSchema string
 var migrations = [...]string{initialSchema, reservationSchema, initialRevisionSchema, transferSchema, placementIndexSchema, syncMarkerSchema}
 
 func Check(ctx context.Context, db *pgxpool.Pool) error {
-	var version int
-	if err := db.QueryRow(ctx, "SELECT version FROM duro_storage_schema WHERE singleton").Scan(&version); err != nil {
-		return err
-	}
-	if version != len(migrations) {
-		return fmt.Errorf("storage schema version %d required, found %d", len(migrations), version)
-	}
-	return nil
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		var version int
+		if err := tx.QueryRow(ctx, "SELECT version FROM duro_storage_schema WHERE singleton").Scan(&version); err != nil {
+			return err
+		}
+		if version != len(migrations) {
+			return fmt.Errorf("storage schema version %d required, found %d", len(migrations), version)
+		}
+		return writeSyncMarker(ctx, tx)
+	})
 }
 
 func Migrate(ctx context.Context, db *pgxpool.Pool) error {

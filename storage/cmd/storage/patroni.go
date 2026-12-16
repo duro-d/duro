@@ -27,7 +27,11 @@ func bindPrimary(manager *database.PrimaryManager) grpc.UnaryServerInterceptor {
 		}
 		work, cancel := context.WithTimeout(ctx, budget)
 		defer cancel()
-		bound, err := manager.Bind(work)
+		bind := manager.Bind
+		if reservedRPC(info.FullMethod) {
+			bind = manager.BindReserved
+		}
+		bound, err := bind(work)
 		if err != nil {
 			return nil, rpcError(codes.Unavailable, pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 		}
