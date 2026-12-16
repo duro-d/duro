@@ -24,7 +24,7 @@ func (s *storageRPC) RegisterType(ctx context.Context, req *pb.RegisterTypeReque
 	}
 	code, err := database.RegisterPackage(ctx, s.db, pkg)
 	if err != nil {
-		return nil, packageError(ctx, "RegisterType", err)
+		return nil, databaseError(ctx, "RegisterType", err)
 	}
 	return &pb.RegisterTypeResponse{Code: code}, nil
 }
@@ -36,7 +36,7 @@ func (s *storageRPC) LoadPackage(ctx context.Context, req *pb.LoadPackageRequest
 	}
 	pkg, err := database.LoadPackage(ctx, s.db, code)
 	if err != nil {
-		return nil, packageError(ctx, "LoadPackage", err)
+		return nil, databaseError(ctx, "LoadPackage", err)
 	}
 	return &pb.LoadPackageResponse{CodePackage: pkg}, nil
 }
@@ -119,7 +119,7 @@ func rpcError(code codes.Code, detail pb.ErrorCode) error {
 	return s.Err()
 }
 
-func packageError(ctx context.Context, method string, err error) error {
+func databaseError(ctx context.Context, method string, err error) error {
 	switch {
 	case ctx.Err() != nil:
 		return status.FromContextError(ctx.Err()).Err()
@@ -127,13 +127,13 @@ func packageError(ctx context.Context, method string, err error) error {
 		return rpcError(codes.AlreadyExists, pb.ErrorCode_ERROR_CODE_CODE_VERSION_CONFLICT)
 	case errors.Is(err, database.ErrPackageNotFound):
 		return rpcError(codes.NotFound, pb.ErrorCode_ERROR_CODE_NOT_FOUND)
-	case errors.Is(err, database.ErrPackageIntegrity):
-		slog.Error("package integrity check failed", "rpc", method)
+	case errors.Is(err, database.ErrPackageIntegrity), errors.Is(err, database.ErrPlacementIntegrity):
+		slog.Error("storage integrity check failed", "rpc", method)
 		return rpcError(codes.Internal, pb.ErrorCode_ERROR_CODE_INTERNAL_ERROR)
 	default:
 		var pgerr *pgconn.PgError
 		if errors.As(err, &pgerr) {
-			slog.Warn("package database operation failed", "rpc", method, "sqlstate", pgerr.Code)
+			slog.Warn("storage database operation failed", "rpc", method, "sqlstate", pgerr.Code)
 		}
 		return rpcError(codes.Unavailable, pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 	}

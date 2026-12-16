@@ -10,18 +10,21 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const schemaVersion = 1
-
 //go:embed schema.sql
 var initialSchema string
+
+//go:embed reservations.sql
+var reservationSchema string
+
+var migrations = [...]string{initialSchema, reservationSchema}
 
 func Check(ctx context.Context, db *pgxpool.Pool) error {
 	var version int
 	if err := db.QueryRow(ctx, "SELECT version FROM duro_storage_schema WHERE singleton").Scan(&version); err != nil {
 		return err
 	}
-	if version != schemaVersion {
-		return fmt.Errorf("storage schema version %d required, found %d", schemaVersion, version)
+	if version != len(migrations) {
+		return fmt.Errorf("storage schema version %d required, found %d", len(migrations), version)
 	}
 	return nil
 }
@@ -40,21 +43,25 @@ func Migrate(ctx context.Context, db *pgxpool.Pool) error {
 		if _, err := tx.Exec(ctx, versionTable); err != nil {
 			return err
 		}
+
 		var version int
 		err := tx.QueryRow(ctx, "SELECT version FROM duro_storage_schema WHERE singleton").Scan(&version)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			if _, err := tx.Exec(ctx, initialSchema, pgx.QueryExecModeSimpleProtocol); err != nil {
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if version > len(migrations) {
+			return fmt.Errorf("cannot migrate storage schema version %d", version)
+		}
+		for next := version; next < len(migrations); next++ {
+			if _, err := tx.Exec(ctx, migrations[next], pgx.QueryExecModeSimpleProtocol); err != nil {
+				return fmt.Errorf("storage migration %d: %w", next+1, err)
+			}
+			const saveVersion = `INSERT INTO duro_storage_schema (version) VALUES ($1)
+				ON CONFLICT (singleton) DO UPDATE SET version = EXCLUDED.version`
+			if _, err := tx.Exec(ctx, saveVersion, next+1); err != nil {
 				return err
 			}
-			_, err = tx.Exec(ctx, "INSERT INTO duro_storage_schema (version) VALUES ($1)", schemaVersion)
-			return err
-		case err != nil:
-			return err
-		case version != schemaVersion:
-			return fmt.Errorf("cannot migrate storage schema version %d", version)
-		default:
-			return nil
 		}
+		return nil
 	})
 }
