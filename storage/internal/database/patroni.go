@@ -202,12 +202,9 @@ func (m *PrimaryManager) bind(ctx context.Context, reserved bool) (context.Conte
 		pool = m.reserved
 	}
 	verify := func(ctx context.Context, conn *pgx.Conn) error {
+		// A failed check rejects this operation and its connection. Only
+		// discovery of a new identity replaces the shared pool generation.
 		if err := m.verify(ctx, conn, identity); err != nil {
-			m.mu.Lock()
-			if m.ordinary == pool || m.reserved == pool {
-				m.retireLocked()
-			}
-			m.mu.Unlock()
 			return err
 		}
 		m.mu.Lock()

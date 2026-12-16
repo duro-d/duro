@@ -52,9 +52,6 @@ func RenewLeases(ctx context.Context, db *pgxpool.Pool, req *pb.RenewLeasesReque
 	}
 
 	err := beginStorageTx(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = on"); err != nil {
-			return err
-		}
 		if err := checkControllerTerm(ctx, tx, req.ControllerTerm); err != nil {
 			return err
 		}

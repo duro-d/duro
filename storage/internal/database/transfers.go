@@ -146,9 +146,6 @@ func changeTransfer(ctx context.Context, db *pgxpool.Pool, term uint64, id strin
 	change func(pgx.Tx, lockedObject, storedTransfer) (*pb.PlacementTransfer, error)) (*pb.PlacementTransfer, error) {
 	var reply *pb.PlacementTransfer
 	err := beginStorageTx(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = on"); err != nil {
-			return err
-		}
 		if err := checkControllerTerm(ctx, tx, term); err != nil {
 			return err
 		}
