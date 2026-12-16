@@ -15,7 +15,7 @@ func RegisterControllerTerm(ctx context.Context, db *pgxpool.Pool, term uint64) 
 	if term == 0 {
 		return ErrStaleController
 	}
-	return pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	return beginStorageTx(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		var current string
 		if err := tx.QueryRow(ctx, "SELECT controller_term::text FROM controller WHERE singleton FOR UPDATE").Scan(&current); err != nil {
 			return err

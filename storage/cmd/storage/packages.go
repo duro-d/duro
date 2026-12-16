@@ -121,6 +121,8 @@ func rpcError(code codes.Code, detail pb.ErrorCode) error {
 
 func databaseError(ctx context.Context, method string, err error) error {
 	switch {
+	case errors.Is(err, database.ErrUnconfirmed):
+		return rpcError(codes.Unavailable, pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 	case ctx.Err() != nil:
 		return status.FromContextError(ctx.Err()).Err()
 	case errors.Is(err, database.ErrPackageConflict):

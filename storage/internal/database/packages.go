@@ -41,48 +41,54 @@ func RegisterPackage(ctx context.Context, db *pgxpool.Pool, pkg *pb.CodePackage)
 	if err != nil {
 		return nil, ErrPackageIntegrity
 	}
-	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
+	err = beginStorageTx(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 
-	result, err := tx.Exec(ctx, `
+		result, err := tx.Exec(ctx, `
 		INSERT INTO packages (type, version, identity_hash, sha256, manifest, bundle)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (identity_hash) DO NOTHING`,
-		[]byte(code.Type), []byte(code.Version), key[:], code.Sha256, manifest, pkg.Bundle)
-	if err != nil {
-		return nil, err
-	}
-	if result.RowsAffected() == 0 {
-		// In Read Committed the next statement sees the concurrent winner.
-		stored, err := findPackage(ctx, tx, code)
-		if errors.Is(err, ErrPackageNotFound) {
-			return nil, ErrPackageIntegrity
-		}
+			[]byte(code.Type), []byte(code.Version), key[:], code.Sha256, manifest, pkg.Bundle)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if !bytes.Equal(stored.Manifest.Code.Sha256, code.Sha256) ||
-			!proto.Equal(stored.Manifest, pkg.Manifest) || !bytes.Equal(stored.Bundle, pkg.Bundle) {
-			return nil, ErrPackageConflict
+		if result.RowsAffected() == 0 {
+			// In Read Committed the next statement sees the concurrent winner.
+			stored, err := findPackage(ctx, tx, code)
+			if errors.Is(err, ErrPackageNotFound) {
+				return ErrPackageIntegrity
+			}
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(stored.Manifest.Code.Sha256, code.Sha256) ||
+				!proto.Equal(stored.Manifest, pkg.Manifest) || !bytes.Equal(stored.Bundle, pkg.Bundle) {
+				return ErrPackageConflict
+			}
+			code = stored.Manifest.Code
 		}
-		code = stored.Manifest.Code
-	}
-	if err := tx.Commit(ctx); err != nil {
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return code, nil
 }
 
 func LoadPackage(ctx context.Context, db *pgxpool.Pool, code *pb.CodeRef) (*pb.CodePackage, error) {
-	stored, err := findPackage(ctx, db, code)
+	var stored *pb.CodePackage
+	err := beginStorageTx(ctx, db, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var err error
+		stored, err = findPackage(ctx, tx, code)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(stored.Manifest.Code.Sha256, code.Sha256) {
+			return ErrPackageNotFound
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	if !bytes.Equal(stored.Manifest.Code.Sha256, code.Sha256) {
-		return nil, ErrPackageNotFound
 	}
 	return stored, nil
 }

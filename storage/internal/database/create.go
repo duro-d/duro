@@ -74,7 +74,7 @@ func lockObject(ctx context.Context, tx pgx.Tx, id string, create bool) (lockedO
 
 func ReserveCreate(ctx context.Context, db *pgxpool.Pool, req *pb.ReserveCreateRequest) (*pb.ReserveCreateResponse, error) {
 	var reply *pb.ReserveCreateResponse
-	err := pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	err := beginStorageTx(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if err := checkControllerTerm(ctx, tx, req.ControllerTerm); err != nil {
 			return err
 		}
@@ -236,7 +236,7 @@ func makeReservation(op *pb.CreateOperation, token []byte, worker string, epoch 
 }
 
 func AbandonCreate(ctx context.Context, db *pgxpool.Pool, req *pb.AbandonCreateRequest) error {
-	return pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	return beginStorageTx(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if err := checkControllerTerm(ctx, tx, req.ControllerTerm); err != nil {
 			return err
 		}

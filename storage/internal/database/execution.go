@@ -122,7 +122,7 @@ func loadPinnedManifest(ctx context.Context, tx pgx.Tx, object lockedObject) (*p
 
 func CommitExecution(ctx context.Context, db *pgxpool.Pool, req *pb.CommitExecutionRequest) (*pb.CommitExecutionResponse, error) {
 	var reply *pb.CommitExecutionResponse
-	err := pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	err := beginStorageTx(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = on"); err != nil {
 			return err
 		}

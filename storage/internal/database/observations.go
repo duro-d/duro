@@ -107,7 +107,7 @@ func LookupOperation(ctx context.Context, db *pgxpool.Pool, op *pb.LookupOperati
 // Keep metadata, receipt and KV at one boundary with the current writer.
 func observeObject[T any](ctx context.Context, db *pgxpool.Pool, id string, read func(pgx.Tx, lockedObject, bool) (*T, error)) (*T, error) {
 	var reply *T
-	err := pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	err := beginStorageTx(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		object, err := lockObject(ctx, tx, id, false)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
