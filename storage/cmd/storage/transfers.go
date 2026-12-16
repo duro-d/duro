@@ -13,7 +13,7 @@ func (s *storageRPC) BeginTransfer(ctx context.Context, req *pb.BeginTransferReq
 		req.ReplacesTransitionId != nil && (req.Source == nil || req.GetReplacesTransitionId() == "") {
 		return nil, invalidExecution()
 	}
-	move, err := database.BeginTransfer(ctx, s.db, req)
+	move, err := database.BeginTransfer(ctx, s.reservePool(), req)
 	if err != nil {
 		return nil, placementError(ctx, "BeginTransfer", err)
 	}
@@ -25,7 +25,7 @@ func (s *storageRPC) FenceTransfer(ctx context.Context, req *pb.FenceTransferReq
 		req.GetDrainAcknowledged() == nil && req.GetRequireExpiredLease() == nil {
 		return nil, invalidExecution()
 	}
-	move, err := database.FenceTransfer(ctx, s.db, req)
+	move, err := database.FenceTransfer(ctx, s.reservePool(), req)
 	if err != nil {
 		return nil, placementError(ctx, "FenceTransfer", err)
 	}
@@ -36,7 +36,7 @@ func (s *storageRPC) FinishTransfer(ctx context.Context, req *pb.FinishTransferR
 	if !validOwner(req.GetActivatedOwner()) || req.GetTransitionId() == "" {
 		return nil, invalidExecution()
 	}
-	if err := database.FinishTransfer(ctx, s.db, req); err != nil {
+	if err := database.FinishTransfer(ctx, s.reservePool(), req); err != nil {
 		return nil, placementError(ctx, "FinishTransfer", err)
 	}
 	return &pb.FinishTransferResponse{}, nil
@@ -46,7 +46,7 @@ func (s *storageRPC) CheckDrain(ctx context.Context, req *pb.CheckDrainRequest) 
 	if !validOwner(req.GetSource()) || req.GetTransitionId() == "" {
 		return nil, invalidExecution()
 	}
-	move, err := database.CheckDrain(ctx, s.db, req)
+	move, err := database.CheckDrain(ctx, s.reservePool(), req)
 	if err != nil {
 		return nil, placementError(ctx, "CheckDrain", err)
 	}
@@ -57,7 +57,7 @@ func (s *storageRPC) GetOwner(ctx context.Context, req *pb.GetOwnerRequest) (*pb
 	if req.GetObjectId() == "" {
 		return nil, invalidExecution()
 	}
-	reply, err := database.GetOwner(ctx, s.db, req.ObjectId)
+	reply, err := database.GetOwner(ctx, s.reservePool(), req.ObjectId)
 	if err != nil {
 		return nil, placementError(ctx, "GetOwner", err)
 	}

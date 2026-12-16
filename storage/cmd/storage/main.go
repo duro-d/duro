@@ -23,21 +23,33 @@ import (
 type storageRPC struct {
 	pb.UnimplementedPlacementServiceServer
 	pb.UnimplementedExecutionStateServiceServer
-	db *pgxpool.Pool
+	db       *pgxpool.Pool
+	reserved *pgxpool.Pool
+}
+
+func (s *storageRPC) reservePool() *pgxpool.Pool {
+	if s.reserved != nil {
+		return s.reserved
+	}
+	return s.db
 }
 
 func run(ctx context.Context, address, dsn string, primary *database.PrimaryManager) error {
 	if dsn == "" {
 		return errors.New("DURO_STORAGE_DATABASE_URL is required")
 	}
-	var db *pgxpool.Pool
+	var db, reserved *pgxpool.Pool
 	if primary == nil {
-		var err error
-		db, err = pgxpool.New(ctx, dsn)
+		config, err := pgxpool.ParseConfig(dsn)
+		if err != nil {
+			return errors.New("invalid storage database configuration")
+		}
+		db, reserved, err = database.NewPools(ctx, config)
 		if err != nil {
 			return errors.New("invalid storage database configuration")
 		}
 		defer db.Close()
+		defer reserved.Close()
 	}
 
 	listener, err := net.Listen("tcp", address)
@@ -46,23 +58,15 @@ func run(ctx context.Context, address, dsn string, primary *database.PrimaryMana
 	}
 	defer listener.Close()
 
-	options := []grpc.ServerOption{grpc.MaxRecvMsgSize(database.MaxRPCBytes), grpc.MaxSendMsgSize(database.MaxRPCBytes)}
-	if primary != nil {
-		options = append(options, grpc.UnaryInterceptor(bindPrimary(primary)))
-	}
-	server := grpc.NewServer(options...)
-	service := &storageRPC{db: db}
-	pb.RegisterPlacementServiceServer(server, service)
-	pb.RegisterExecutionStateServiceServer(server, service)
 	readiness := health.NewServer()
 	setReady(readiness, false)
-	healthpb.RegisterHealthServer(server, readiness)
+	server := newStorageServer(db, reserved, primary, readiness)
 
 	probeCtx, cancelProbe := context.WithCancel(ctx)
 	probeDone := make(chan struct{})
 	go func() {
 		defer close(probeDone)
-		check := func(ctx context.Context) error { return database.Check(ctx, db) }
+		check := func(ctx context.Context) error { return database.Check(ctx, reserved) }
 		if primary != nil {
 			check = primary.Check
 		}
@@ -83,6 +87,21 @@ func run(ctx context.Context, address, dsn string, primary *database.PrimaryMana
 	<-probeDone
 	readiness.Shutdown()
 	return err
+}
+
+func newStorageServer(db, reserved *pgxpool.Pool, primary *database.PrimaryManager, readiness *health.Server) *grpc.Server {
+	limit := newAdmission()
+	interceptors := []grpc.UnaryServerInterceptor{limit.intercept}
+	if primary != nil {
+		interceptors = append(interceptors, bindPrimary(primary))
+	}
+	server := grpc.NewServer(grpc.MaxRecvMsgSize(database.MaxRPCBytes), grpc.MaxSendMsgSize(database.MaxRPCBytes),
+		grpc.MaxConcurrentStreams(64), grpc.ChainUnaryInterceptor(interceptors...))
+	service := &storageRPC{db: db, reserved: reserved}
+	pb.RegisterPlacementServiceServer(server, service)
+	pb.RegisterExecutionStateServiceServer(server, service)
+	healthpb.RegisterHealthServer(server, readiness)
+	return server
 }
 
 func setReady(readiness *health.Server, ready bool) {

@@ -96,21 +96,23 @@ func confirmableOutcome(err error) bool {
 var nextMarker atomic.Uint32
 
 func confirmWAL(ctx context.Context, conn *pgx.Conn) error {
-	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = on"); err != nil {
-			return err
-		}
-		const writeMarker = `UPDATE sync_markers SET value = NOT value WHERE slot = $1`
-		result, err := tx.Exec(ctx, writeMarker, int16(nextMarker.Add(1)%64))
-		if err != nil {
-			return err
-		}
-		if result.RowsAffected() != 1 {
-			return ErrUnconfirmed
-		}
-		return nil
-	})
+	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error { return writeSyncMarker(ctx, tx) })
 	if err != nil || ctx.Err() != nil || conn.PgConn().CustomData()["duro.warning"] != nil {
+		return ErrUnconfirmed
+	}
+	return nil
+}
+
+func writeSyncMarker(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = on"); err != nil {
+		return err
+	}
+	const updateMarker = `UPDATE sync_markers SET value = NOT value WHERE slot = $1`
+	result, err := tx.Exec(ctx, updateMarker, int16(nextMarker.Add(1)%64))
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
 		return ErrUnconfirmed
 	}
 	return nil
