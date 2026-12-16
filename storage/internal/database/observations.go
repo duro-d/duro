@@ -12,11 +12,14 @@ import (
 
 func LoadExecution(ctx context.Context, db *pgxpool.Pool, req *pb.LoadExecutionRequest) (*pb.LoadExecutionResponse, error) {
 	return observeObject(ctx, db, req.Owner.ObjectId, func(tx pgx.Tx, object lockedObject, found bool) (*pb.LoadExecutionResponse, error) {
-		if !found || req.TransitionId != "" {
+		if !found {
 			return nil, ErrStaleOwner
 		}
 		access, err := authorizeExecution(ctx, tx, object, req.Owner, req.Operation, req.ReservationToken)
 		if err != nil {
+			return nil, err
+		}
+		if err := checkLoadTransfer(ctx, tx, object, req); err != nil {
 			return nil, err
 		}
 		if req.Operation != nil {
@@ -133,4 +136,33 @@ func readKV(ctx context.Context, tx pgx.Tx, id int64) (*pb.ReadObjectResponse, e
 		reply.Kv[string(key)] = &pb.JsonValue{Utf8: value}
 	}
 	return reply, rows.Err()
+}
+
+func checkLoadTransfer(ctx context.Context, tx pgx.Tx, object lockedObject, req *pb.LoadExecutionRequest) error {
+	if !object.published {
+		if req.TransitionId != "" {
+			return ErrStaleOwner
+		}
+		return nil
+	}
+	record, err := currentTransfer(ctx, tx, object.id, req.Owner.ObjectId)
+	if err != nil {
+		return err
+	}
+	move := record.move
+	switch move.GetPhase() {
+	case draining:
+		return ErrStaleOwner
+	case activating:
+		if req.Operation != nil || req.TransitionId != move.TransitionId ||
+			!sameOwner(move.GetTarget().GetOwner(), req.Owner) {
+			return ErrStaleOwner
+		}
+	default:
+		if req.TransitionId != "" && (req.Operation != nil ||
+			req.TransitionId != move.GetTransitionId() || !sameOwner(move.GetTarget().GetOwner(), req.Owner)) {
+			return ErrStaleOwner
+		}
+	}
+	return nil
 }
