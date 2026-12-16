@@ -22,7 +22,10 @@ var initialRevisionSchema string
 //go:embed transfers.sql
 var transferSchema string
 
-var migrations = [...]string{initialSchema, reservationSchema, initialRevisionSchema, transferSchema}
+//go:embed placement_indexes.sql
+var placementIndexSchema string
+
+var migrations = [...]string{initialSchema, reservationSchema, initialRevisionSchema, transferSchema, placementIndexSchema}
 
 func Check(ctx context.Context, db *pgxpool.Pool) error {
 	var version int

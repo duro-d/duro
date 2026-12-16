@@ -29,7 +29,7 @@ type storedTransfer struct {
 
 func currentTransfer(ctx context.Context, tx pgx.Tx, objectID int64, id string) (storedTransfer, error) {
 	var record storedTransfer
-	move := &pb.PlacementTransfer{ObjectId: id}
+
 	var transition, target, source, replaces []byte
 	var sourceEpoch, targetEpoch *string
 	var sourceUntil, targetUntil *time.Time
@@ -45,18 +45,10 @@ func currentTransfer(ctx context.Context, tx pgx.Tx, objectID int64, id string) 
 	if err != nil {
 		return record, err
 	}
-	move.TransitionId, move.TargetWorkerId, move.Phase = string(transition), string(target), pb.TransferPhase(phase)
-	if sourceEpoch != nil {
-		move.Source, err = decodeLease(id, string(source), *sourceEpoch, sourceUntil)
-		if err != nil {
-			return record, err
-		}
-	}
-	if targetEpoch != nil {
-		move.Target, err = decodeLease(id, string(target), *targetEpoch, targetUntil)
-		if err != nil {
-			return record, err
-		}
+	move, err := decodeTransfer(id, string(transition), string(target), phase,
+		string(source), sourceEpoch, sourceUntil, targetEpoch, targetUntil)
+	if err != nil {
+		return record, err
 	}
 	if replaces != nil {
 		value := string(replaces)
@@ -64,6 +56,25 @@ func currentTransfer(ctx context.Context, tx pgx.Tx, objectID int64, id string) 
 	}
 	record.move = move
 	return record, nil
+}
+
+func decodeTransfer(id, transition, target string, phase int16, source string,
+	sourceEpoch *string, sourceUntil *time.Time, targetEpoch *string, targetUntil *time.Time) (*pb.PlacementTransfer, error) {
+	move := &pb.PlacementTransfer{ObjectId: id, TransitionId: transition, TargetWorkerId: target, Phase: pb.TransferPhase(phase)}
+	var err error
+	if sourceEpoch != nil {
+		move.Source, err = decodeLease(id, source, *sourceEpoch, sourceUntil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if targetEpoch != nil {
+		move.Target, err = decodeLease(id, target, *targetEpoch, targetUntil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return move, nil
 }
 
 func decodeLease(id, worker, epoch string, until *time.Time) (*pb.OwnerLease, error) {
