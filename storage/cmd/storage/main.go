@@ -44,6 +44,7 @@ func run(ctx context.Context, address, httpAddress, dsn string, primary *databas
 	var db, reserved *pgxpool.Pool
 	if primary != nil {
 		primary.SetTracer(metrics)
+		primary.SetProbeObserver(metrics.observeProbe)
 	} else {
 		config, err := pgxpool.ParseConfig(dsn)
 		if err != nil {

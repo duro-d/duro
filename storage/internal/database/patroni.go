@@ -34,6 +34,10 @@ type PrimaryManager struct {
 	config *pgxpool.Config
 	client *http.Client
 
+	probeMu      sync.Mutex
+	pending      map[patroniNode]*probeBatch
+	observeProbe func(time.Duration, int)
+
 	mu             sync.Mutex
 	system         string
 	expectedSystem string
@@ -53,7 +57,7 @@ func NewPrimaryManager(dsn, addresses, expectedSystem string) (*PrimaryManager, 
 	}
 	config.ConnConfig.Fallbacks = nil
 	trackWarnings(config)
-	manager := &PrimaryManager{config: config, expectedSystem: expectedSystem, client: &http.Client{
+	manager := &PrimaryManager{pending: make(map[patroniNode]*probeBatch), config: config, expectedSystem: expectedSystem, client: &http.Client{
 		Timeout:       2 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -78,7 +82,77 @@ func NewPrimaryManager(dsn, addresses, expectedSystem string) (*PrimaryManager, 
 	return manager, nil
 }
 
+// SetProbeObserver configures diagnostics before the first Bind.
+func (m *PrimaryManager) SetProbeObserver(observe func(time.Duration, int)) {
+	m.observeProbe = observe
+}
+
+type probeBatch struct {
+	done     chan struct{}
+	waiters  int
+	cancel   context.CancelFunc
+	identity primaryIdentity
+	err      error
+}
+
+// Only share a probe that STARTS after every participant joined. In
+// particular, a post-WAL verification cannot reuse an in-flight GET.
 func (m *PrimaryManager) identify(ctx context.Context, node patroniNode) (primaryIdentity, error) {
+	m.probeMu.Lock()
+	batch, running := m.pending[node]
+	if batch == nil {
+		batch = &probeBatch{done: make(chan struct{})}
+		m.pending[node] = batch
+	}
+	batch.waiters++
+	if !running {
+		go m.probeLoop(node)
+	}
+	m.probeMu.Unlock()
+	select {
+	case <-batch.done:
+		if ctx.Err() != nil {
+			return primaryIdentity{}, ctx.Err()
+		}
+		return batch.identity, batch.err
+	case <-ctx.Done():
+		m.probeMu.Lock()
+		batch.waiters--
+		if batch.waiters == 0 && batch.cancel != nil {
+			batch.cancel()
+		}
+		m.probeMu.Unlock()
+		return primaryIdentity{}, ctx.Err()
+	}
+}
+
+func (m *PrimaryManager) probeLoop(node patroniNode) {
+	for {
+		m.probeMu.Lock()
+		batch := m.pending[node]
+		if batch == nil || batch.waiters == 0 {
+			delete(m.pending, node)
+			m.probeMu.Unlock()
+			return
+		}
+		// nil means busy, with no callers yet waiting for the next round.
+		m.pending[node] = nil
+		ctx, cancel := context.WithCancel(context.Background())
+		batch.cancel = cancel
+		n := batch.waiters
+		m.probeMu.Unlock()
+
+		start := time.Now()
+		batch.identity, batch.err = m.fetchIdentity(ctx, node)
+		cancel()
+		close(batch.done)
+		if m.observeProbe != nil {
+			m.observeProbe(time.Since(start), n)
+		}
+	}
+}
+
+func (m *PrimaryManager) fetchIdentity(ctx context.Context, node patroniNode) (primaryIdentity, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, node.api+"/primary", nil)
 	if err != nil {
 		return primaryIdentity{}, err
