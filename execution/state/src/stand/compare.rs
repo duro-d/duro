@@ -112,3 +112,31 @@ fn deeply_nested_parameters_can_be_compared_without_native_recursion() {
     let mismatch = format!(r#"{{"left":{a}}}"#);
     assert!(!equal_json(mismatch.as_bytes(), br#"{"right": 2}"#));
 }
+
+#[test]
+fn shared_json_contract_examples() {
+    let source = include_str!("../../../../api/jsonvalue/testdata/contract.json");
+    let cases: Vec<serde_json::Value> = serde_json::from_str(source).unwrap();
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let left = case["left"].as_str().map(str::as_bytes);
+        let right = case["right"].as_str().map(str::as_bytes);
+        let valid =
+            |value: Option<&[u8]>| value.is_none_or(|value| crate::check_json(value).is_ok());
+        let left_valid = valid(left);
+        let right_valid = valid(right);
+        assert_eq!(left_valid, case["left_valid"].as_bool().unwrap(), "{name}");
+        assert_eq!(
+            right_valid,
+            case["right_valid"].as_bool().unwrap(),
+            "{name}"
+        );
+
+        let equal = match (left, right) {
+            (Some(left), Some(right)) if left_valid && right_valid => equal_json(left, right),
+            (None, None) => true,
+            _ => false,
+        };
+        assert_eq!(equal, case["equal"].as_bool().unwrap(), "{name}");
+    }
+}

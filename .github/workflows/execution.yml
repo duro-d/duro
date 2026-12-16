@@ -1,10 +1,10 @@
 name: Execution
 on:
   pull_request:
-    paths: ['execution/**', 'api/proto/**', 'routing/**', '.github/workflows/execution.yml']
+    paths: ['execution/**', 'api/proto/**', 'api/jsonvalue/testdata/contract.json', 'routing/**', '.github/workflows/execution.yml']
   push:
     branches: [main]
-    paths: ['execution/**', 'api/proto/**', 'routing/**', '.github/workflows/execution.yml']
+    paths: ['execution/**', 'api/proto/**', 'api/jsonvalue/testdata/contract.json', 'routing/**', '.github/workflows/execution.yml']
 permissions:
   contents: read
 jobs:

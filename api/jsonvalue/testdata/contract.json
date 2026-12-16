@@ -1,0 +1,138 @@
+[
+  {
+    "name": "порядок полей",
+    "left": "{\"x\":[1.25, null],\"y\":-0}",
+    "right": "{\"y\":0.0,\"x\":[125e-2,null]}",
+    "left_valid": true,
+    "right_valid": true,
+    "equal": true
+  },
+  {
+    "name": "точность чисел",
+    "left": "9007199254740992",
+    "right": "9007199254740993",
+    "left_valid": true,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "большая степень",
+    "left": "123e99999999999999999999999",
+    "right": "1.23e+100000000000000000000001",
+    "left_valid": true,
+    "right_valid": true,
+    "equal": true
+  },
+  {
+    "name": "порядок массива",
+    "left": "[1,2]",
+    "right": "[2,1]",
+    "left_valid": true,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "null и отсутствие",
+    "left": "null",
+    "right": null,
+    "left_valid": true,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "оба отсутствуют",
+    "left": null,
+    "right": null,
+    "left_valid": true,
+    "right_valid": true,
+    "equal": true
+  },
+  {
+    "name": "пустое значение",
+    "left": "",
+    "right": "null",
+    "left_valid": false,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "различение строки и числа",
+    "left": "\"1\"",
+    "right": "1",
+    "left_valid": true,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "раскрытие escape",
+    "left": "{\"\\u0061\":\"\\ud83d\\ude00\"}",
+    "right": "{\"a\":\"😀\"}",
+    "left_valid": true,
+    "right_valid": true,
+    "equal": true
+  },
+  {
+    "name": "экранированный обратный слеш",
+    "left": "\"\\\\ud800\"",
+    "right": "\"\\u005cud800\"",
+    "left_valid": true,
+    "right_valid": true,
+    "equal": true
+  },
+  {
+    "name": "дубль после escape",
+    "left": "{\"o\":[{\"a\":1,\"\\u0061\":2}]}",
+    "right": "null",
+    "left_valid": false,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "непарный старший суррогат",
+    "left": "\"\\ud800\"",
+    "right": "null",
+    "left_valid": false,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "непарный младший суррогат",
+    "left": "{\"\\udfff\":0}",
+    "right": "null",
+    "left_valid": false,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "несколько значений",
+    "left": "null null",
+    "right": "null",
+    "left_valid": false,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "некорректное число",
+    "left": "[1,01]",
+    "right": "null",
+    "left_valid": false,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "хвост в объекте",
+    "left": "{\"x\":1,}",
+    "right": "null",
+    "left_valid": false,
+    "right_valid": true,
+    "equal": false
+  },
+  {
+    "name": "незакрытая структура",
+    "left": "{\"x\":[1}",
+    "right": "null",
+    "left_valid": false,
+    "right_valid": true,
+    "equal": false
+  }
+]

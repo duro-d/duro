@@ -12,7 +12,7 @@ import (
 	"time"
 
 	pb "github.com/duro-d/duro/api/gen/go/duro/v1"
-	"github.com/duro-d/duro/routing/internal/jsonvalue"
+	"github.com/duro-d/duro/api/jsonvalue"
 	"github.com/duro-d/duro/routing/internal/placement"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
