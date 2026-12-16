@@ -3,7 +3,9 @@ package controller
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -236,12 +238,14 @@ func TestExpiredStillRegisteredOwnerAndAbandonedReservation(t *testing.T) {
 
 type renewalStore struct {
 	pb.PlacementServiceClient
-	req   *pb.RenewLeasesRequest
-	pages [][]byte
+	req     *pb.RenewLeasesRequest
+	batches []*pb.RenewLeasesRequest
+	pages   [][]byte
 }
 
 func (s *renewalStore) RenewLeases(_ context.Context, r *pb.RenewLeasesRequest, _ ...grpc.CallOption) (*pb.RenewLeasesResponse, error) {
 	s.req = r
+	s.batches = append(s.batches, r)
 	return &pb.RenewLeasesResponse{}, nil
 }
 func (s *renewalStore) ListPlacements(_ context.Context, r *pb.ListPlacementsRequest, _ ...grpc.CallOption) (*pb.ListPlacementsResponse, error) {
@@ -282,6 +286,48 @@ func TestRenewChecksExactConfirmationAndExpiryAndContinuesShortPages(t *testing.
 	pages := 0
 	if err := c.scan(t.Context(), workerFilter("w"), func([]*pb.PlacementEntry) { pages++ }); err != nil || pages != 2 || string(store.pages[1]) != "opaque" {
 		t.Fatalf("pages %d: %v", pages, err)
+	}
+}
+
+func TestRenewSplitsOversizedResponses(t *testing.T) {
+	store := new(renewalStore)
+	expiry := timestamppb.Now()
+	var entries []*pb.PlacementEntry
+	for i := range pageSize {
+		owner := &pb.Owner{ObjectId: fmt.Sprint(i) + strings.Repeat("x", 24<<10), WorkerId: "w", Epoch: 1}
+		entries = append(entries, &pb.PlacementEntry{Assignment: &pb.PlacementEntry_Assigned{
+			Assigned: &pb.OwnerLease{Owner: owner, LeaseUntil: expiry},
+		}})
+	}
+	dir := directory{"w": worker{confirm: func(r *pb.ConfirmAssignmentsRequest) (*pb.ConfirmAssignmentsResponse, error) {
+		return &pb.ConfirmAssignmentsResponse{WorkerId: r.WorkerId, Confirmed: r.Assignments}, nil
+	}}}
+	c, s := activeController(t, store, dir)
+	c.renew(s, "w", entries)
+	if len(store.batches) != 2 {
+		t.Fatalf("got %d renewal batches, want 2", len(store.batches))
+	}
+	index := 0
+	for _, batch := range store.batches {
+		reply := &pb.RenewLeasesResponse{}
+		for _, renewal := range batch.Renewals {
+			if !proto.Equal(renewal.Owner, entries[index].GetAssigned().GetOwner()) {
+				t.Fatalf("renewal %d omitted or reordered", index)
+			}
+			index++
+			reply.Results = append(reply.Results, &pb.LeaseRenewalResult{
+				RequestedOwner: renewal.Owner,
+				Outcome: &pb.LeaseRenewalResult_Current{Current: &pb.OwnerLease{
+					Owner: renewal.Owner, LeaseUntil: expiry,
+				}},
+			})
+		}
+		if proto.Size(batch) > 4<<20 || proto.Size(reply) > 4<<20 {
+			t.Fatal("renewal request or response exceeds 4 MiB")
+		}
+	}
+	if index != len(entries) {
+		t.Fatalf("renewed %d of %d assignments", index, len(entries))
 	}
 }
 

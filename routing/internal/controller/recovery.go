@@ -7,8 +7,10 @@ import (
 	"time"
 
 	pb "github.com/duro-d/duro/api/gen/go/duro/v1"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // scan consumes shortened pages as well as full ones. Each pass starts afresh
@@ -223,28 +225,59 @@ func (c *Controller) renew(s *session, id string, entries []*pb.PlacementEntry) 
 		return
 	}
 	ctx, done := context.WithTimeout(s.ctx, rpcTimeout)
-	defer done()
 	w, err := c.dir.Worker(ctx, id)
 	if err != nil {
+		done()
 		return
 	}
 	reply, err := w.ConfirmAssignments(ctx, req)
+	done()
 	if err != nil || reply.GetWorkerId() != id {
 		return
 	}
-	write := &pb.RenewLeasesRequest{ControllerTerm: s.term}
+	var confirmed []*pb.LeaseRenewal
 	for _, o := range reply.Confirmed {
 		l := leases[o.GetObjectId()]
 		if l == nil || !proto.Equal(o, l.Owner) {
 			continue
 		}
-		write.Renewals = append(write.Renewals, &pb.LeaseRenewal{Owner: l.Owner, ExpectedLeaseUntil: l.LeaseUntil})
+		confirmed = append(confirmed, &pb.LeaseRenewal{Owner: l.Owner, ExpectedLeaseUntil: l.LeaseUntil})
 		delete(leases, o.ObjectId)
 	}
-	if len(write.Renewals) > 0 {
-		_, err = c.store.RenewLeases(ctx, write)
+	for len(confirmed) > 0 && s.ctx.Err() == nil {
+		n := renewalBatchSize(s.term, confirmed)
+		if n == 0 {
+			// A single malformed assignment must not block later renewals.
+			confirmed = confirmed[1:]
+			continue
+		}
+		ctx, done := context.WithTimeout(s.ctx, rpcTimeout)
+		_, err := c.store.RenewLeases(ctx, &pb.RenewLeasesRequest{ControllerTerm: s.term, Renewals: confirmed[:n]})
+		done()
 		s.check(err)
-		// Future attempts always read the next assignment page and request a
-		// new confirmation, including for entries storage rejected this time.
+		confirmed = confirmed[n:]
 	}
+}
+
+func renewalBatchSize(term uint64, renewals []*pb.LeaseRenewal) int {
+	const maxFrameBytes = 4 << 20
+	requestSize := proto.Size(&pb.RenewLeasesRequest{ControllerTerm: term})
+	responseSize := 0
+	// A negative seconds field and maximum nanos cover the largest
+	// protobuf encoding of any valid lease timestamp.
+	maxTimestamp := &timestamppb.Timestamp{Seconds: -1, Nanos: 999999999}
+	for i, renewal := range renewals {
+		requestSize += protowire.SizeTag(2) + protowire.SizeBytes(proto.Size(renewal))
+		result := &pb.LeaseRenewalResult{
+			RequestedOwner: renewal.Owner,
+			Outcome: &pb.LeaseRenewalResult_Current{Current: &pb.OwnerLease{
+				Owner: renewal.Owner, LeaseUntil: maxTimestamp,
+			}},
+		}
+		responseSize += protowire.SizeTag(1) + protowire.SizeBytes(proto.Size(result))
+		if requestSize > maxFrameBytes || responseSize > maxFrameBytes {
+			return i
+		}
+	}
+	return len(renewals)
 }
