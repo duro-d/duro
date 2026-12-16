@@ -63,6 +63,21 @@ go test ./cmd/storage -run '^TestReadinessOnDatabaseLoss$' -count=1 -v
 
 Тест останавливает и снова запускает PostgreSQL, проверяя оба интерфейса готовности, `/healthz` и возвращение метрик БД.
 
+## Сквозная проверка с Execution и Routing
+
+В Linux или WSL из корня репозитория запусти команды ниже. Нужны Go и Python 3, работающий Docker и Rust с [зависимостями Execution](../execution/README.md#проверить-одной-командой).
+
+```sh
+cargo build --manifest-path execution/Cargo.toml --locked --bin duro-worker
+python3 storage/e2e/run.py --artifacts /tmp/duro-storage-results
+```
+
+Сценарий запускает внешний контрактный тест Execution и оба штатных сценария шлюза (`hrw` и `load`) с настоящими исполнителями V8. Для каждого сценария миграции применяются к отдельному новому контейнеру PostgreSQL на loopback. У каждого прогона шлюза свой etcd. Тестовые контейнеры автоматически удаляются.
+
+Передай `--scenario contract`, `--scenario hrw` или `--scenario load`, чтобы повторить конкретный прогон. `--bin-dir` указывает каталог с `duro-worker`, `--contract-test` принимает бинарник теста `worker`, собранный через `cargo test --locked --all-features --test worker --no-run` из `execution`.
+
+В каталоге артефактов сохраняются вывод тестов, журналы, метрики, события шлюза и снимки истории назначений из PostgreSQL. Скрипт сверяет итог квоты (5 для контракта, 7 для каждого шлюза) и соответствие ручного переноса и восстановления записям в БД. [Результаты первого прогона](e2e/results/README.md).
+
 ## Локальный кластер Patroni
 
 Из папки `storage` собери образ, подними три PostgreSQL 18 и три etcd, затем запусти Storage. Когда Patroni назначит синхронную реплику, выполни миграции.
