@@ -16,7 +16,10 @@ var initialSchema string
 //go:embed reservations.sql
 var reservationSchema string
 
-var migrations = [...]string{initialSchema, reservationSchema}
+//go:embed initial_revision.sql
+var initialRevisionSchema string
+
+var migrations = [...]string{initialSchema, reservationSchema, initialRevisionSchema}
 
 func Check(ctx context.Context, db *pgxpool.Pool) error {
 	var version int

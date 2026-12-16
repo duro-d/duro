@@ -10,7 +10,7 @@ import (
 	"time"
 
 	pb "github.com/duro-d/duro/api/gen/go/duro/v1"
-	"github.com/duro-d/duro/api/jsonvalue"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/proto"
@@ -32,6 +32,9 @@ type lockedObject struct {
 	epoch      uint64
 	worker     []byte
 	leaseUntil *time.Time
+	packageID  *int64
+	revision   uint64
+	kvBytes    int
 }
 
 // The object row is the shared lock for reservations, receipts and init commits.
@@ -47,11 +50,11 @@ func lockObject(ctx context.Context, tx pgx.Tx, id string, create bool) (lockedO
 		}
 	}
 	var fullID []byte
-	var epoch string
+	var epoch, revision string
 	err := tx.QueryRow(ctx, `
-		SELECT id, object_id, published, epoch::text, worker_id, lease_until
+		SELECT id, object_id, published, epoch::text, worker_id, lease_until, package_id, revision::text, kv_bytes
 		FROM objects WHERE identity_hash = $1 FOR UPDATE`, key[:]).
-		Scan(&object.id, &fullID, &object.published, &epoch, &object.worker, &object.leaseUntil)
+		Scan(&object.id, &fullID, &object.published, &epoch, &object.worker, &object.leaseUntil, &object.packageID, &revision, &object.kvBytes)
 	if err != nil {
 		return object, err
 	}
@@ -59,6 +62,10 @@ func lockObject(ctx context.Context, tx pgx.Tx, id string, create bool) (lockedO
 		return object, ErrPlacementIntegrity
 	}
 	object.epoch, err = strconv.ParseUint(epoch, 10, 64)
+	if err != nil {
+		return object, ErrPlacementIntegrity
+	}
+	object.revision, err = strconv.ParseUint(revision, 10, 64)
 	if err != nil {
 		return object, ErrPlacementIntegrity
 	}
@@ -76,7 +83,7 @@ func ReserveCreate(ctx context.Context, db *pgxpool.Pool, req *pb.ReserveCreateR
 		if err != nil {
 			return err
 		}
-		completed, err := createReceipt(ctx, tx, object.id, op)
+		completed, err := lookupReceipt(ctx, tx, object.id, wrapCreate(op))
 		switch {
 		case err != nil:
 			return err
@@ -104,40 +111,6 @@ func ReserveCreate(ctx context.Context, db *pgxpool.Pool, req *pb.ReserveCreateR
 		return nil, err
 	}
 	return reply, nil
-}
-
-// Receipts store LookupOperationRequest to preserve the operation kind.
-func createReceipt(ctx context.Context, tx pgx.Tx, objectID int64, op *pb.CreateOperation) (*pb.OperationResult, error) {
-	key := sha256.Sum256([]byte(op.RequestId))
-	var requestID, operation, outcome []byte
-	err := tx.QueryRow(ctx, `
-		SELECT request_id, operation, outcome FROM receipts WHERE object_id = $1 AND request_hash = $2`,
-		objectID, key[:]).Scan(&requestID, &operation, &outcome)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return nil, nil
-	case err != nil:
-		return nil, err
-	case string(requestID) != op.RequestId:
-		return nil, ErrPlacementIntegrity
-	}
-	var stored pb.LookupOperationRequest
-	if err := proto.Unmarshal(operation, &stored); err != nil {
-		return nil, ErrPlacementIntegrity
-	}
-	if !sameCreate(stored.GetCreate(), op) {
-		return nil, ErrRequestConflict
-	}
-	result := &pb.OperationResult{}
-	if err := proto.Unmarshal(outcome, result); err != nil || result.Outcome == nil {
-		return nil, ErrPlacementIntegrity
-	}
-	return result, nil
-}
-
-func sameCreate(a, b *pb.CreateOperation) bool {
-	return a != nil && a.ObjectId == b.ObjectId && a.RequestId == b.RequestId &&
-		a.Type == b.Type && a.Version == b.Version && jsonvalue.Equal(a.Input, b.Input)
 }
 
 func pendingCreate(ctx context.Context, tx pgx.Tx, object lockedObject, op *pb.CreateOperation) (*pb.CreateReservation, error) {
@@ -209,7 +182,7 @@ func grantCreate(ctx context.Context, tx pgx.Tx, object lockedObject, req *pb.Re
 
 	var leaseUntil time.Time
 	err = tx.QueryRow(ctx, `
-		UPDATE objects SET package_id = $2, worker_id = $3, epoch = $4::text::numeric, revision = 0,
+		UPDATE objects SET package_id = $2, worker_id = $3, epoch = $4::text::numeric, revision = 1,
 		    lease_until = clock_timestamp() + interval '9 seconds' WHERE id = $1 RETURNING lease_until`,
 		object.id, packageID, worker, epochText).Scan(&leaseUntil)
 	if err != nil {
@@ -309,7 +282,7 @@ func AbandonCreate(ctx context.Context, db *pgxpool.Pool, req *pb.AbandonCreateR
 		}
 
 		// Check the receipt even for a rejected init that left the object unpublished.
-		completed, err := createReceipt(ctx, tx, object.id, &stored)
+		completed, err := lookupReceipt(ctx, tx, object.id, wrapCreate(&stored))
 		if err != nil {
 			return err
 		}
