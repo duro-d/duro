@@ -1,0 +1,46 @@
+name: duro-storage
+
+x-storage-image: &storage-image
+  build:
+    context: ..
+    dockerfile: storage/Dockerfile
+
+x-storage-db: &storage-db
+  DURO_STORAGE_DATABASE_URL: postgres://duro:duro@postgres:5432/duro?sslmode=disable
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: duro
+      POSTGRES_USER: duro
+      POSTGRES_PASSWORD: duro
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "duro", "-d", "duro"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  migrate:
+    <<: *storage-image
+    command: ["-migrate"]
+    environment: *storage-db
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  storage:
+    <<: *storage-image
+    environment:
+      <<: *storage-db
+      DURO_STORAGE_LISTEN: 0.0.0.0:7100
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:7100:7100"
+
+volumes:
+  data:
