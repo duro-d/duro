@@ -63,6 +63,10 @@ func (d *driver) send(path string, data []byte) outcome {
 
 func (d *driver) object(r *rand.Rand, second int) int {
 	switch d.scenario {
+	case "overload":
+		if second >= d.seconds/4 && second < 3*d.seconds/4 && r.Intn(5) != 0 {
+			return 0
+		}
 	case "hot":
 		return 0
 	case "skew", "rotate":
