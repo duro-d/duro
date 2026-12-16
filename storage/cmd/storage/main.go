@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	pb "github.com/duro-d/duro/api/gen/go/duro/v1"
+	"github.com/duro-d/duro/storage/internal/database"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -85,7 +87,7 @@ func probeDatabase(ctx context.Context, db *pgxpool.Pool, readiness *health.Serv
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		probe, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
-		err := db.Ping(probe)
+		err := database.Check(probe, db)
 		cancel()
 		setReady(readiness, err == nil)
 		select {
@@ -96,14 +98,41 @@ func probeDatabase(ctx context.Context, db *pgxpool.Pool, readiness *health.Serv
 	}
 }
 
+func migrate(ctx context.Context, dsn string) error {
+	if dsn == "" {
+		return errors.New("DURO_STORAGE_DATABASE_URL is required")
+	}
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return errors.New("invalid storage database configuration")
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return database.Migrate(ctx, db)
+}
+
 func main() {
+	migrateOnly := flag.Bool("migrate", false, "apply the storage database schema and exit")
+	flag.Parse()
+	if flag.NArg() != 0 {
+		flag.Usage()
+		os.Exit(2)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	address := os.Getenv("DURO_STORAGE_LISTEN")
 	if address == "" {
 		address = "127.0.0.1:7100"
 	}
-	if err := run(ctx, address, os.Getenv("DURO_STORAGE_DATABASE_URL")); err != nil {
+	dsn := os.Getenv("DURO_STORAGE_DATABASE_URL")
+	var err error
+	if *migrateOnly {
+		err = migrate(ctx, dsn)
+	} else {
+		err = run(ctx, address, dsn)
+	}
+	if err != nil {
 		slog.Error("storage stopped", "error", err)
 		os.Exit(1)
 	}
