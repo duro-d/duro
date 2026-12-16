@@ -22,6 +22,7 @@ jobs:
       - uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99
         with:
           version: '1.68.1'
+          github_token: ${{ github.token }}
       - name: Check Protobuf and generated clients
         working-directory: api
         env:
