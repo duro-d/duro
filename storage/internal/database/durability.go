@@ -30,9 +30,15 @@ func trackWarnings(config *pgxpool.Config) {
 }
 
 func beginStorageTx(ctx context.Context, db *pgxpool.Pool, options pgx.TxOptions, work func(pgx.Tx) error) error {
+	synchronousWork := func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = on"); err != nil {
+			return err
+		}
+		return work(tx)
+	}
 	primary, _ := ctx.Value(primaryKey{}).(*primarySession)
 	if primary == nil {
-		return pgx.BeginTxFunc(ctx, db, options, work)
+		return pgx.BeginTxFunc(ctx, db, options, synchronousWork)
 	}
 	session, err := primary.pool.Acquire(ctx)
 	if err != nil {
@@ -57,12 +63,7 @@ func beginStorageTx(ctx context.Context, db *pgxpool.Pool, options pgx.TxOptions
 
 	// Finish the operation transaction before confirming its observations.
 	// Keep the acquired connection across both transactions.
-	opErr := pgx.BeginTxFunc(ctx, conn, options, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit = on"); err != nil {
-			return err
-		}
-		return work(tx)
-	})
+	opErr := pgx.BeginTxFunc(ctx, conn, options, synchronousWork)
 	if ctx.Err() != nil || conn.PgConn().CustomData()["duro.warning"] != nil {
 		return ErrUnconfirmed
 	}
