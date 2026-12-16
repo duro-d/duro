@@ -12,10 +12,11 @@ import (
 type admission struct {
 	ordinary chan struct{}
 	reserved chan struct{}
+	metrics  *storageMetrics
 }
 
-func newAdmission() *admission {
-	return &admission{ordinary: make(chan struct{}, 32), reserved: make(chan struct{}, 8)}
+func newAdmission(metrics *storageMetrics) *admission {
+	return &admission{ordinary: make(chan struct{}, 32), reserved: make(chan struct{}, 8), metrics: metrics}
 }
 
 func reservedRPC(method string) bool {
@@ -35,15 +36,20 @@ func (a *admission) intercept(ctx context.Context, req any, info *grpc.UnaryServ
 	if !strings.HasPrefix(info.FullMethod, "/duro.v1.") {
 		return handler(ctx, req)
 	}
-	slots := a.ordinary
+	slots, class := a.ordinary, "ordinary"
 	if reservedRPC(info.FullMethod) {
-		slots = a.reserved
+		slots, class = a.reserved, "reserved"
 	}
 	select {
 	case slots <- struct{}{}:
-		defer func() { <-slots }()
+		a.metrics.admitted.WithLabelValues(class).Inc()
+		defer func() {
+			a.metrics.admitted.WithLabelValues(class).Dec()
+			<-slots
+		}()
 		return handler(ctx, req)
 	default:
+		a.metrics.rejected.WithLabelValues(class).Inc()
 		return nil, rpcError(codes.ResourceExhausted, pb.ErrorCode_ERROR_CODE_OVERLOADED)
 	}
 }

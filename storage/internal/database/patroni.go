@@ -138,6 +138,11 @@ func (m *PrimaryManager) discover(ctx context.Context) (primaryIdentity, error) 
 	return primary, nil
 }
 
+func (m *PrimaryManager) SetTracer(tracer pgx.QueryTracer) {
+	// Configure before the first Bind.
+	m.config.ConnConfig.Tracer = tracer
+}
+
 func (m *PrimaryManager) retireLocked() {
 	if m.ordinary != nil {
 		m.retired.Go(m.ordinary.Close)
@@ -251,6 +256,14 @@ func (m *PrimaryManager) Check(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+func (m *PrimaryManager) ReadStats(ctx context.Context) (Stats, error) {
+	bound, err := m.BindReserved(ctx)
+	if err != nil {
+		return Stats{}, err
+	}
+	return ReadStats(bound, nil)
 }
 
 func (m *PrimaryManager) Migrate(ctx context.Context) error {

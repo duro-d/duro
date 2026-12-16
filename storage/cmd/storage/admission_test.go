@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +34,8 @@ func TestResolveCommitUnderOverload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	metrics := newStorageMetrics()
+	config.ConnConfig.Tracer = metrics
 	ordinary, reserved, err := database.NewPools(ctx, config)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +49,7 @@ func TestResolveCommitUnderOverload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := newStorageServer(ordinary, reserved, nil, health.NewServer())
+	server := newStorageServer(ordinary, reserved, nil, health.NewServer(), metrics)
 	go server.Serve(listener)
 	defer server.Stop()
 	conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -115,6 +120,22 @@ func TestResolveCommitUnderOverload(t *testing.T) {
 	}
 	if err := database.Check(resolveCtx, reserved); err != nil {
 		t.Fatalf("readiness while ordinary pool is full: %v", err)
+	}
+	recorder := httptest.NewRecorder()
+	diagnosticsHandler(health.NewServer(), metrics).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	scrape := recorder.Body.String()
+	for _, metric := range []string{
+		`duro_storage_admission_rejected_total{class="ordinary"} 1`,
+		`duro_storage_rpc_duration_seconds_count{method="ResolveCommit",outcome="OK"} 1`,
+		`duro_storage_sql_duration_seconds_count{kind="commit",result="ok"}`,
+		`duro_storage_pool_acquire_duration_seconds_count{result="ok"}`,
+	} {
+		if !strings.Contains(scrape, metric) {
+			t.Errorf("missing metric %s", metric)
+		}
+	}
+	if strings.Contains(scrape, init.Owner.ObjectId) {
+		t.Error("object ID was exported in metrics")
 	}
 	stop()
 	for range cap(responses) - 1 {

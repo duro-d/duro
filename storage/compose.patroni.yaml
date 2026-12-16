@@ -91,8 +91,10 @@ services:
         http://pg1:8008|pg1:5432,http://pg2:8008|pg2:5432,http://pg3:8008|pg3:5432
       DURO_STORAGE_DATABASE_URL: postgres://postgres:duro-local@pg1:5432/postgres?sslmode=disable
       DURO_STORAGE_LISTEN: 0.0.0.0:7100
+      DURO_STORAGE_HTTP_LISTEN: 0.0.0.0:7101
     ports:
       - "127.0.0.1:7100:7100"
+      - "127.0.0.1:7101:7101"
 
 volumes:
   etcd1:

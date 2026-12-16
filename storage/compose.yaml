@@ -36,11 +36,13 @@ services:
     environment:
       <<: *storage-db
       DURO_STORAGE_LISTEN: 0.0.0.0:7100
+      DURO_STORAGE_HTTP_LISTEN: 0.0.0.0:7101
     depends_on:
       migrate:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:7100:7100"
+      - "127.0.0.1:7101:7101"
 
 volumes:
   data:
