@@ -2,12 +2,9 @@
 package jsonvalue
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"math/big"
-	"reflect"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -33,26 +30,219 @@ func Equal(a, b *pb.JsonValue) bool {
 		return false
 	}
 	right, err := parse(b.Utf8)
-	return err == nil && reflect.DeepEqual(left, right)
+	return err == nil && equalValues(left, right)
 }
 
 var errInvalid = errors.New("invalid UTF-8 JSON")
+
+// parser reads containers iteratively. The standard decoder limits nesting
+// depth, while the Duro contract permits deep JSON within the RPC size limit.
+type parser struct {
+	raw []byte
+	pos int
+}
+
+type container struct {
+	object map[string]any
+	array  []any
+	key    string
+}
 
 func parse(raw []byte) (any, error) {
 	if !utf8.Valid(raw) || !pairedSurrogates(raw) {
 		return nil, errInvalid
 	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	// Token validates the grammar without the depth limit of json.Valid.
-	v, err := value(d)
-	if err != nil {
+	p := parser{raw: raw}
+	var stack []container
+	for {
+		var v any
+		switch p.next() {
+		case '{':
+			p.pos++
+			frame := container{object: make(map[string]any)}
+			if !p.take('}') {
+				if !p.readKey(&frame) {
+					return nil, errInvalid
+				}
+				stack = append(stack, frame)
+				continue
+			}
+			v = frame.object
+		case '[':
+			p.pos++
+			if !p.take(']') {
+				stack = append(stack, container{array: make([]any, 0)})
+				continue
+			}
+			v = []any{}
+		default:
+			var err error
+			v, err = p.scalar()
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		// Attach a completed value, then close any completed ancestors.
+		for {
+			if len(stack) == 0 {
+				p.next()
+				if p.pos != len(p.raw) {
+					return nil, errInvalid
+				}
+				return v, nil
+			}
+			frame := &stack[len(stack)-1]
+			if frame.object != nil {
+				frame.object[frame.key] = v
+				if p.take(',') {
+					if !p.readKey(frame) {
+						return nil, errInvalid
+					}
+					break
+				}
+				if !p.take('}') {
+					return nil, errInvalid
+				}
+				v = frame.object
+			} else {
+				frame.array = append(frame.array, v)
+				if p.take(',') {
+					break
+				}
+				if !p.take(']') {
+					return nil, errInvalid
+				}
+				v = frame.array
+			}
+			*frame = container{}
+			stack = stack[:len(stack)-1]
+		}
+	}
+}
+
+// next skips JSON whitespace and returns zero at the end of the input.
+func (p *parser) next() byte {
+	for p.pos < len(p.raw) {
+		switch b := p.raw[p.pos]; b {
+		case ' ', '\t', '\n', '\r':
+			p.pos++
+		default:
+			return b
+		}
+	}
+	return 0
+}
+
+func (p *parser) take(b byte) bool {
+	if p.next() != b {
+		return false
+	}
+	p.pos++
+	return true
+}
+
+func (p *parser) readKey(frame *container) bool {
+	if p.next() != '"' {
+		return false
+	}
+	key, err := p.readString()
+	if err != nil || !p.take(':') {
+		return false
+	}
+	if _, exists := frame.object[key]; exists {
+		return false
+	}
+	frame.key = key
+	return true
+}
+
+func (p *parser) readString() (string, error) {
+	start := p.pos
+	for p.pos++; p.pos < len(p.raw); p.pos++ {
+		switch p.raw[p.pos] {
+		case '\\':
+			p.pos++
+		case '"':
+			p.pos++
+			var s string
+			err := json.Unmarshal(p.raw[start:p.pos], &s)
+			return s, err
+		}
+	}
+	return "", errInvalid
+}
+
+func (p *parser) scalar() (any, error) {
+	switch p.next() {
+	case '"':
+		return p.readString()
+	case 'n':
+		return p.literal("null", nil)
+	case 'f':
+		return p.literal("false", false)
+	case 't':
+		return p.literal("true", true)
+	}
+
+	start := p.pos
+	for p.pos < len(p.raw) && strings.IndexByte("0123456789-+.eE", p.raw[p.pos]) >= 0 {
+		p.pos++
+	}
+	var n json.Number
+	if err := json.Unmarshal(p.raw[start:p.pos], &n); err != nil {
 		return nil, err
 	}
-	if _, err := d.Token(); err != io.EOF {
+	return normalize(string(n)), nil
+}
+
+func (p *parser) literal(literal string, v any) (any, error) {
+	end := p.pos + len(literal)
+	if end > len(p.raw) || string(p.raw[p.pos:end]) != literal {
 		return nil, errInvalid
 	}
+	p.pos = end
 	return v, nil
+}
+
+func equalValues(left, right any) bool {
+	type pair struct{ left, right any }
+	stack := []pair{{left, right}}
+	for len(stack) > 0 {
+		last := len(stack) - 1
+		current := stack[last]
+		stack[last] = pair{}
+		stack = stack[:last]
+		switch a := current.left.(type) {
+		case []any:
+			b, ok := current.right.([]any)
+			if !ok || len(a) != len(b) {
+				return false
+			}
+			for i, child := range a {
+				stack = append(stack, pair{child, b[i]})
+			}
+		case map[string]any:
+			b, ok := current.right.(map[string]any)
+			if !ok || len(a) != len(b) {
+				return false
+			}
+			for key, child := range a {
+				other, exists := b[key]
+				if !exists {
+					return false
+				}
+				stack = append(stack, pair{child, other})
+			}
+		default:
+			// Here left is nil, bool, string or json.Number. If right is
+			// a container its dynamic type differs, so comparison is safe.
+			if current.left != current.right {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // Go's JSON decoder replaces unpaired UTF-16 escapes with U+FFFD.
@@ -88,53 +278,6 @@ func pairedSurrogates(raw []byte) bool {
 		}
 	}
 	return true
-}
-
-func value(d *json.Decoder) (any, error) {
-	t, err := d.Token()
-	if err != nil {
-		return nil, err
-	}
-	switch t := t.(type) {
-	case json.Number:
-		return normalize(string(t)), nil
-	case json.Delim:
-		switch t {
-		case '{':
-			m := make(map[string]any)
-			for d.More() {
-				key, err := d.Token()
-				if err != nil {
-					return nil, err
-				}
-				s := key.(string)
-				if _, ok := m[s]; ok {
-					return nil, errors.New("duplicate JSON key")
-				}
-				m[s], err = value(d)
-				if err != nil {
-					return nil, err
-				}
-			}
-			_, err = d.Token()
-			return m, err
-		case '[':
-			a := make([]any, 0)
-			for d.More() {
-				child, err := value(d)
-				if err != nil {
-					return nil, err
-				}
-				a = append(a, child)
-			}
-			_, err = d.Token()
-			return a, err
-		default:
-			return nil, errInvalid
-		}
-	default:
-		return t, nil
-	}
 }
 
 // Keep a decimal exponent separate so even 1e999999999 needs bounded memory.
