@@ -31,15 +31,18 @@ services:
     extends: {file: storage/compose.patroni.yaml, service: etcd3}
   pg1:
     extends: {file: storage/compose.patroni.yaml, service: pg1}
+    image: ${COMPOSE_PROJECT_NAME}-patroni:4.1.6-pg18
     build: ./storage/patroni
     pull_policy: build
     ports: !reset []
   pg2:
     extends: {file: storage/compose.patroni.yaml, service: pg2}
+    image: ${COMPOSE_PROJECT_NAME}-patroni:4.1.6-pg18
     pull_policy: never
     ports: !reset []
   pg3:
     extends: {file: storage/compose.patroni.yaml, service: pg3}
+    image: ${COMPOSE_PROJECT_NAME}-patroni:4.1.6-pg18
     pull_policy: never
     ports: !reset []
 
