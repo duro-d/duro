@@ -9,10 +9,12 @@ from pathlib import Path
 import re
 import secrets
 import time
+from urllib.error import HTTPError
+from urllib.request import Request
 
 from stand import Stand
 from execution.e2e.router import package
-from routing.e2e.run import eventually, request
+from routing.e2e.run import HTTP, eventually, request
 
 
 WORKERS = ("worker1", "worker2")
@@ -34,10 +36,16 @@ def wait(attempt, seconds, message):
         raise ApiError(503, message) from None
 
 
-def api(stand, operation, body, *, timeout=30):
+def api(stand, operation, body, *, timeout=30, raw_json=None):
     started = time.monotonic()
     retrying = False
     rid = body.get("request_id")
+    if raw_json is not None:
+        # Duro сравнивает числа без округления. Вставляем проверенный JSON как есть.
+        key = "input" if operation == "create" else "argument"
+        data = json.dumps(body, ensure_ascii=False, separators=(",", ":"))[:-1] + f',"{key}":' + raw_json + "}"
+        post = Request(stand.url + operation, data=data.encode(), headers={"Content-Type": "application/json"})
+        post.add_unredirected_header("Authorization", "Bearer " + stand.token)
 
     def retry(reason):
         nonlocal retrying
@@ -48,7 +56,15 @@ def api(stand, operation, body, *, timeout=30):
 
     def attempt():
         try:
-            status, data = request(stand.url + operation, body, stand.token)
+            if raw_json is None:
+                status, data = request(stand.url + operation, body, stand.token)
+            else:
+                try:
+                    response = HTTP.open(post, timeout=5)
+                except HTTPError as exc:
+                    response = exc
+                with response:
+                    status, data = response.status, response.read().decode()
             reply = json.loads(data)
         except (OSError, HTTPException) as exc:
             if isinstance(getattr(exc, "reason", exc), ConnectionRefusedError):
@@ -63,9 +79,11 @@ def api(stand, operation, body, *, timeout=30):
                 raise RuntimeError("В ответе read нет состояния объекта.")
             if operation == "invoke":
                 result = reply.get("result")
-                if not isinstance(result, dict) or not result:
+                # Для пользовательского метода разрешён любой результат JSON, включая null.
+                if "result" not in reply or (raw_json is None and (not isinstance(result, dict) or not result)):
                     raise RuntimeError(f"Шлюз не вернул квитанцию для ID={rid}.")
-                if body.get("method") == "step" and not {"steps", "samples", "estimate"} <= result.keys():
+                if (raw_json is None and body.get("method") == "step"
+                        and not {"steps", "samples", "estimate"} <= result.keys()):
                     raise RuntimeError(f"Неполный результат шага для ID={rid}.")
             if operation == "describe" and (not isinstance(reply.get("type"), str)
                                             or not isinstance(reply.get("methods"), list)):
@@ -80,14 +98,24 @@ def api(stand, operation, body, *, timeout=30):
             "NOT_FOUND": "Проверьте имя объекта и метод.",
             "REQUEST_ID_CONFLICT": "С этим ID уже отправили другой запрос.",
             "OBJECT_ALREADY_EXISTS": "Объект уже существует. Выберите другой OBJECT.",
+            "CODE_VERSION_CONFLICT": "Для этого TYPE и VERSION уже зарегистрирован другой пакет. Измените VERSION.",
             "DOMAIN_REJECTED": "Объект отклонил запрос.",
         }.get(code, "")
+        if code == "NOT_FOUND" and operation == "create":
+            hint = "Проверьте TYPE и VERSION. Сначала зарегистрируйте эту версию через make register."
+        if code == "INTERNAL_ERROR" and raw_json is not None and operation in ("create", "invoke"):
+            hint = "Проверьте, нет ли исключения в JavaScript и можно ли представить результат в JSON."
+        if operation == "registerType" and code == "INVALID_ARGUMENT":
+            hint = "Проверьте модуль и METHODS. Нужны экспорты init и methods с указанными методами."
+        if operation == "registerType" and code == "LIMIT_EXCEEDED":
+            hint = "Код и манифест вместе должны занимать не больше 1 МиБ."
         if status == 422 and isinstance(reply.get("message", ""), str):
             reason = reply.get("message", "")
-            hint = {
+            translations = {
                 "Invalid quota": "Лимит должен быть неотрицательным.",
                 "Insufficient quota": "Сумма должна быть положительной и не превышать остаток.",
-            }.get(reason, reason or hint)
+            }
+            hint = (reason if raw_json is not None else translations.get(reason, reason)) or hint
         raise ApiError(status, f"{operation} HTTP {status} {code}. {hint}".strip())
 
     hint = f" Повторите с теми же параметрами и ID={rid}." if rid else ""
@@ -105,6 +133,44 @@ def number(options, name, default):
     except ValueError:
         pass
     raise RuntimeError(f"Для {name} укажите целое число с модулем не больше 2⁵³ − 1")
+
+
+def argument_file(name, path):
+    limit = 1 << 20 if name == "FILE" else 64 << 10
+    with Path(path).open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        size = "1 МиБ" if name == "FILE" else "64 КиБ"
+        raise ValueError(f"Файл для {name} превышает {size}.")
+    return data
+
+
+def json_argument(name, value):
+    def unique_keys(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError(f"В {name} повторяются ключи JSON.")
+        return obj
+
+    def reject_constant(token):
+        raise ValueError(f"В {name} недопустимо значение {token}.")
+
+    try:
+        if value.startswith("@"):
+            if not value[1:]:
+                raise ValueError(f"После @ в {name} укажите путь к файлу.")
+            value = argument_file(name, value[1:]).decode()
+        parsed = json.loads(value, object_pairs_hook=unique_keys, parse_constant=reject_constant,
+                            parse_float=str, parse_int=str)
+        # json.loads принимает одиночные суррогаты UTF-16 в строках и ключах.
+        json.dumps(parsed, ensure_ascii=False).encode()
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Проверьте JSON в {name}, строка {exc.lineno}, столбец {exc.colno}.") from None
+    except UnicodeError:
+        raise ValueError(f"В {name} нужен JSON в UTF-8 без одиночных суррогатов.") from None
+    except RecursionError:
+        raise ValueError(f"Слишком глубокая вложенность JSON в {name}.") from None
+    return value
 
 
 def records(stand, service, tail=None):
@@ -162,9 +228,16 @@ def worker_id(stand, service):
     return ids[-1]
 
 
-def owner(stand, obj):
+def owner(stand, obj, *, verify_type=False):
     # read идёт прямо в хранилище. Свежий invoke показывает, кто обслуживает объект.
     description = api(stand, "describe", {"object_id": obj})
+    if verify_type:
+        kind = description["type"]
+        if description.get("version") != "1" or description["methods"] != METHODS.get(kind):
+            raise RuntimeError("owner, move и kill доступны только встроенным объектам версии 1.")
+        # describe не возвращает SHA-256. Конфликт при повторной регистрации исключает
+        # вызов чужого метода под тем же именем и версией.
+        register(stand, kind)
     method = {"quota": "getRemaining", "auction": "getSummary", "compute": "getSummary"}.get(description["type"])
     if not method or method not in description["methods"]:
         raise RuntimeError("Не нашли метод для проверки владельца объекта")
@@ -239,14 +312,52 @@ def move(stand, obj, target, epoch):
     return current, generation
 
 
-def run(stand: Stand, command: str, options: dict, *, expected_owner=None):
+def run(stand: Stand, command: str, options: dict, *, expected_owner=None, verify_type=False):
     obj = options.get("OBJECT", "a" if command in ("auction", "bid", "close") else "q")
+    if command == "register":
+        methods = [method.strip() for method in options["METHODS"].split(",")]
+        if not all(methods) or len(methods) != len(set(methods)):
+            raise ValueError("В METHODS укажите через запятую непустые имена методов без повторов.")
+        source = argument_file("FILE", options["FILE"])
+        try:
+            if not source.decode().strip():
+                raise ValueError("В FILE укажите непустой модуль JavaScript.")
+        except UnicodeDecodeError:
+            raise ValueError("Сохраните модуль JavaScript в FILE в кодировке UTF-8.") from None
+        code = package(options["TYPE"], methods, source=source)
+        manifest = code["manifest"]
+        manifest["version"] = options.get("VERSION", "1")
+        register_package(stand, code)
+        print(f"TYPE={manifest['type']}  VERSION={manifest['version']}  SHA-256={manifest['sha256']}")
+        return manifest
+    if command == "describe":
+        description = api(stand, "describe", {"object_id": obj})
+        print(json.dumps(description, ensure_ascii=False))
+        return description
+    if command == "create" and "TYPE" in options:
+        data = json_argument("INPUT", options.get("INPUT", "{}"))
+        rid = options.get("ID", "init")
+        body = dict(object_id=obj, request_id=rid, type=options["TYPE"], version=options.get("VERSION", "1"))
+        print(f"OBJECT={obj}  TYPE={body['type']}  VERSION={body['version']}  ID={rid}", flush=True)
+        result = api(stand, "create", body, raw_json=data)
+        if result.get("object_id") != obj:
+            raise RuntimeError(f"Шлюз не подтвердил создание OBJECT={obj} с ID={rid}.")
+        print(json.dumps(result, ensure_ascii=False))
+        return result
+    if command == "invoke":
+        data = json_argument("ARG", options.get("ARG", "null"))
+        rid = options.get("ID") or secrets.token_hex(8)
+        body = dict(object_id=obj, request_id=rid, method=options["METHOD"])
+        print(f"OBJECT={obj}  METHOD={body['method']}  ID={rid}", flush=True)
+        result = api(stand, "invoke", body, raw_json=data)["result"]
+        print(f"Квитанция ID={rid}  {json.dumps(result, ensure_ascii=False)}")
+        return result
     if command == "logs":
         return logs(stand, obj, options.get("ID"))
     if command == "heal":
         return heal(stand)
     if command in ("owner", "move", "kill"):
-        service, epoch = owner(stand, obj)
+        service, epoch = owner(stand, obj, verify_type=True) if verify_type else owner(stand, obj)
         if command == "owner":
             return service, epoch
         if command == "kill" and expected_owner is not None and (service, epoch) != expected_owner:
@@ -274,7 +385,10 @@ def bundle(kind):
 
 
 def register(stand, kind):
-    code = bundle(kind)
+    return register_package(stand, bundle(kind))
+
+
+def register_package(stand, code):
     manifest = code["manifest"]
     source = base64.b64decode(code["bundle"], validate=True)
     if hashlib.sha256(source).hexdigest() != manifest["sha256"]:

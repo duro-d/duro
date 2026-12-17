@@ -8,7 +8,7 @@ from actions import run
 from stand import Stand
 
 
-ACTIONS = {
+BUILTINS = {
     "create": ("OBJECT", "LIMIT", "ID"),
     "spend": ("OBJECT", "AMOUNT", "ID"),
     "read": ("OBJECT",),
@@ -21,6 +21,18 @@ ACTIONS = {
     "heal": (),
     "logs": ("OBJECT", "ID"),
 }
+ACTIONS = {
+    **BUILTINS,
+    "register": ("TYPE", "FILE", "METHODS", "VERSION"),
+    "create": (*BUILTINS["create"], "TYPE", "VERSION", "INPUT"),
+    "describe": ("OBJECT",),
+    "invoke": ("OBJECT", "METHOD", "ARG", "ID"),
+}
+REQUIRED = {
+    "register": ("TYPE", "FILE", "METHODS"),
+    "describe": ("OBJECT",),
+    "invoke": ("OBJECT", "METHOD"),
+}
 COMMANDS = {**ACTIONS, "up": (), "down": (), "status": (), "reset": ("CONFIRM",)}
 
 
@@ -29,23 +41,36 @@ def help_text(interactive=False):
     print(f"""Duro
   {prefix}up                                  запустить стенд без создания объектов
   {prefix}status                              проверить сервисы и узнать адреса
+  {prefix}heal                                вернуть остановленного исполнителя
   {prefix}down                                остановить стенд и сохранить данные
   {prefix}reset CONFIRM=yes                   пересоздать стенд и удалить данные
 
   {prefix}create OBJECT=q LIMIT=10            создать квоту
   {prefix}spend OBJECT=q AMOUNT=3 ID=s1       списать 3 единицы
-  {prefix}read OBJECT=q                       прочитать состояние объекта
   {prefix}auction OBJECT=a PRICE=100          открыть аукцион
   {prefix}bid OBJECT=a BIDDER=Ира AMOUNT=120  сделать ставку
   {prefix}close OBJECT=a                      закрыть аукцион
 
+Свой тип объекта
+  {prefix}register TYPE=counter FILE=counter.js METHODS=add,value
+  {prefix}create TYPE=counter OBJECT=c INPUT='{{"start":1}}'
+  {prefix}describe OBJECT=c
+  {prefix}invoke OBJECT=c METHOD=add ARG='{{"by":2}}' ID=inc1
+  {prefix}invoke OBJECT=c METHOD=value
+
+По умолчанию VERSION=1, INPUT={{}}, ARG=null. Для JSON из файла
+укажите INPUT=@input.json или ARG=@arg.json.
+
+Любой тип объекта
+  {prefix}read OBJECT=c                       прочитать состояние объекта
+  {prefix}logs OBJECT=c ID=inc1               найти запрос в журнале
+
+Только встроенные типы
   {prefix}owner OBJECT=q                      найти владельца объекта
   {prefix}move OBJECT=q                       передать объект другому исполнителю
   {prefix}kill OBJECT=q                       остановить текущего владельца
-  {prefix}heal                                вернуть остановленного исполнителя
-  {prefix}logs OBJECT=q ID=s1                 найти запрос в журнале
 
-Для повтора запроса укажите тот же ID. По умолчанию spend, bid и close
+Для повтора укажите тот же ID. По умолчанию invoke, spend, bid и close
 создают новый ID, а create и auction используют init. Без ID команда logs
 покажет до 20 строк журнала по объекту.""")
     if interactive:
@@ -59,8 +84,9 @@ def make_options(command):
     names = set(os.getenv("DEMO_ARGS", "").split())
     if command in ("up", "reset", "play"):
         names.discard("IMAGES_FROM")  # Stand читает переменную при запуске.
-    # Учитываем и переменные окружения, но CONFIRM требует явного аргумента Make.
-    names.update(key for key in ACTIONS.get(command, ()) if key in os.environ)
+    # Только прежние команды читают параметры из окружения.
+    if command != "create" or "TYPE" not in names:
+        names.update(key for key in BUILTINS.get(command, ()) if key in os.environ)
     return {name: os.getenv(name, "") for name in names}
 
 
@@ -89,7 +115,21 @@ def execute(stand, command, options, selected=None):
     if command in ACTIONS:
         if selected and "OBJECT" in allowed:
             options.setdefault("OBJECT", selected)
-        run(stand, command, options)
+        required = REQUIRED.get(command, ())
+        if command == "create":
+            if "TYPE" in options:
+                if "LIMIT" in options:
+                    raise ValueError("LIMIT задаёт квоту. Для create с TYPE используйте INPUT")
+                required = ("OBJECT",)
+            elif "INPUT" in options or "VERSION" in options:
+                raise ValueError("Для create с INPUT или VERSION укажите TYPE")
+        for key in required:
+            if key not in options:
+                raise ValueError(f"Для {command} укажите {key}")
+        if command in ("owner", "move", "kill"):
+            run(stand, command, options, verify_type=True)
+        else:
+            run(stand, command, options)
     elif command == "reset":
         if options.get("CONFIRM") != "yes":
             raise ValueError("reset удалит данные демо. Для подтверждения укажите CONFIRM=yes")
