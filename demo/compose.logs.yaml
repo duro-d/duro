@@ -1,0 +1,14 @@
+services:
+  loki:
+    image: grafana/loki:3.7.0@sha256:c316b7c7589a5eeca843b6926c7446149d18300b79ac8538dc4ae063bc478da2
+    ports:
+      - "127.0.0.1::3100"
+
+  grafana:
+    environment:
+      GF_PATHS_PROVISIONING: /etc/grafana/demo-provisioning
+    volumes:
+      - ./routing/observability/grafana/provisioning/dashboards:/etc/grafana/demo-provisioning/dashboards:ro
+      - ./routing/observability/grafana/provisioning/datasources/prometheus.yml:/etc/grafana/demo-provisioning/datasources/prometheus.yml:ro
+      - ./demo/loki.yml:/etc/grafana/demo-provisioning/datasources/loki.yml:ro
+      - ./demo/logs.json:/etc/grafana/duro-dashboards/logs.json:ro

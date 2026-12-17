@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4ebe0">
+  <title>Duro · Стенд</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 52 50" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.3" stroke-linejoin="round">
+        <path d="M25 14v10M11 33v-9h29v9"/>
+        <rect x="14" y="3" width="22" height="15" rx="4" fill="#ffd7a6"/>
+        <rect x="2" y="30" width="19" height="15" rx="4" fill="#afc7e4"/>
+        <path d="M31 34v9a9.5 4 0 0 0 19 0v-9" fill="#c6b6e4"/>
+        <ellipse cx="40.5" cy="34" rx="9.5" ry="4" fill="#ecddff"/>
+      </svg>
+      <h1>Du<span>ro</span></h1>
+      <details id="health">
+        <summary><i></i><span id="healthText">Проверяем сервисы</span></summary>
+        <div id="services"></div>
+      </details>
+    </div>
+    <div class="tools">
+      <a id="labLink" href="/lab" data-icon="external" target="_blank" rel="noopener noreferrer">Нагрузка</a>
+      <a id="toJournal" href="#journal" data-icon="down">Журнал</a>
+      <a id="grafana" title="Метрики в Grafana" target="_blank" rel="noopener noreferrer" data-icon="external">Grafana</a>
+      <a id="grafanaLogs" target="_blank" rel="noopener noreferrer" title="Логи сервисов в Grafana" data-icon="external">Логи</a>
+      <button id="expand" data-icon="expand" aria-label="На весь экран" title="На весь экран (F)"><kbd>F</kbd></button>
+    </div>
+  </header>
+
+  <main>
+    <nav aria-label="Объекты">
+      <div id="items"></div>
+      <button id="new" data-icon="plus" class="sand">Добавить</button>
+    </nav>
+    <section id="diagram" aria-label="Маршрут запроса"></section>
+
+    <section id="controls" aria-label="Управление объектом">
+      <div class="block">
+        <div class="line">
+          <span id="objectId"></span>
+          <button id="code" data-icon="code" class="small">Код объекта</button>
+        </div>
+        <div class="metrics">
+          <div>
+            <h2 id="metric">Остаток</h2>
+            <strong id="value">·</strong>
+            <span id="context"></span>
+          </div>
+          <div>
+            <h2 id="recordTitle">По квитанции</h2>
+            <strong id="record">·</strong>
+            <span id="recordDetail"></span>
+          </div>
+        </div>
+        <form id="action">
+          <input type="text" id="bidder" aria-label="Участник" placeholder="Участник" value="Ира" required maxlength="40" hidden>
+          <input type="number" id="amount" aria-label="Сумма" required step="1" value="3">
+          <button id="submit" class="primary" data-icon="spend">Списать</button>
+          <button type="button" id="stopRun" class="danger" data-icon="stop" aria-label="Остановить серию" hidden>Стоп серии</button>
+          <button type="button" id="read" data-icon="read" title="Прочитать из хранилища">Прочитать</button>
+          <button type="button" id="close" data-icon="lock" hidden>Закрыть</button>
+        </form>
+      </div>
+      <div class="block" id="calculation" hidden>
+        <div class="line"><label for="progress">Шаги серии</label><b id="runLabel"></b></div>
+        <progress id="progress"></progress>
+        <p>1 шаг = 1 вызов step · ≈300 мс</p>
+      </div>
+      <div class="block" id="receipts">
+        <div class="line">
+          <label for="receipt" data-icon="ticket">Квитанция</label>
+          <select id="receipt"><option>Пока нет</option></select>
+        </div>
+        <div class="pair">
+          <button id="replay" data-icon="repeat" title="Тот же ID и те же параметры">Повторить</button>
+          <button id="conflict" class="sand" data-icon="conflict" title="Тот же ID, другая сумма">Конфликт</button>
+        </div>
+      </div>
+      <div class="block">
+        <div class="line">
+          <h2>Владелец</h2>
+          <button id="owner" data-icon="refresh" title="Проверить владельца"></button>
+          <span id="epoch"></span>
+        </div>
+        <div class="pair">
+          <button id="move" class="sky" data-icon="move">Перенести</button>
+          <button id="kill" class="danger" data-icon="stop">Остановить узел</button>
+          <button id="heal" class="primary" data-icon="play" hidden>Вернуть</button>
+        </div>
+      </div>
+      <div id="outcome" role="status">
+        <div class="line"><b id="summary">Подключаемся</b><span id="elapsed"></span></div>
+        <div id="message"></div>
+      </div>
+    </section>
+
+    <section id="journal" aria-label="Журнал шлюза">
+      <div id="logTable" tabindex="0">
+        <div class="journalTop">
+          <div class="line">
+            <h2 data-icon="logs">Журнал шлюза</h2>
+            <div class="filters">
+              <input type="search" id="search" placeholder="ID, код или операция" aria-label="Поиск по журналу">
+              <select id="scope" aria-label="Фильтр по объектам">
+                <option value="current">Текущий объект</option>
+                <option value="all">Все объекты</option>
+              </select>
+              <select id="node" aria-label="Фильтр по узлу">
+                <option value="">Все узлы</option>
+                <option value="router">Шлюз</option>
+                <option value="worker1">worker1</option>
+                <option value="worker2">worker2</option>
+                <option value="storage">К хранилищу</option>
+              </select>
+              <a id="toTop" class="small" href="#" title="К объектам" aria-label="К объектам" data-icon="up"></a>
+            </div>
+          </div>
+          <div class="row heading">
+            <span>Время</span><span>Объект</span><span>Вызов</span><span>Запрос</span><span>Узел</span><span>epoch</span><span>Статус</span><span>Ответ</span>
+          </div>
+        </div>
+        <div id="events"></div>
+        <p id="noMatch" hidden>Ничего не найдено.</p>
+      </div>
+    </section>
+  </main>
+  <dialog id="program" aria-labelledby="programTitle">
+    <div class="line">
+      <h2 id="programTitle">Код объекта</h2>
+      <div class="pair">
+        <button id="copy" data-icon="copy" class="small">Копировать</button>
+        <button id="dismiss" data-icon="collapse" class="small" aria-label="Закрыть код" title="Закрыть (Esc)"></button>
+      </div>
+    </div>
+    <div id="codeStatus" role="status"></div>
+    <div id="listing" hidden>
+      <aside>
+        <h3>Методы</h3>
+        <div id="methods"></div>
+        <h3 id="kvTitle">Состояние KV</h3>
+        <pre id="kv"></pre>
+        <small id="partialHint" hidden>Полный KV доступен после чтения.</small>
+        <h3>SHA-256</h3>
+        <div id="digest"></div>
+      </aside>
+      <pre id="source" tabindex="0" aria-label="Код JavaScript"></pre>
+    </div>
+  </dialog>
+
+  <dialog id="prompt" aria-labelledby="heading">
+    <form id="confirm">
+      <h2 id="heading"></h2>
+      <select id="newKind" aria-label="Тип объекта" hidden>
+        <option value="quota">Квота</option>
+        <option value="auction">Аукцион</option>
+        <option value="compute">Расчёт π</option>
+      </select>
+      <p id="explain"></p>
+      <input id="number" type="number" step="1" required>
+      <div class="pair">
+        <button id="cancel" type="button">Отмена</button>
+        <button id="accept" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
