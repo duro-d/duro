@@ -44,6 +44,25 @@ export const methods = {
 
 ## Быстрый старт
 
+### Интерактивное демо
+
+Для [демо](demo/README.md) нужны Python 3.9+, GNU Make и Docker с Compose 2.24.4+. Команды запускайте из корня репозитория.
+
+| Вариант | Запуск | Что попробовать |
+| --- | --- | --- |
+| [Браузер](demo/README.md#что-попробовать-в-браузере) | `make -C demo web` | Проследить запрос и ответ, открыть код объекта и увидеть автоматический перенос под нагрузкой |
+| [Терминал](demo/README.md#управление-из-терминала) | `make -C demo up`, затем `make -C demo play` | Списать квоту, повторить запрос, сменить владельца и проверить восстановление по журналу |
+
+В терминале можно [загрузить свой JavaScript-модуль](demo/README.md#свой-объект-на-javascript) и вызвать его методы. Например, после `make -C demo up` создайте счётчик и прибавьте к нему 2.
+
+```sh
+make -C demo register TYPE=counter FILE=counter.js METHODS=add,value
+make -C demo create TYPE=counter OBJECT=c1 INPUT='{"start":1}'
+make -C demo invoke OBJECT=c1 METHOD=add ARG='{"by":2}' ID=inc1
+```
+
+### Запуск через Docker Compose
+
 Для локального запуска нужны Git, Docker с Linux-контейнерами, Docker Compose **2.24.4+**, OpenSSL и curl. Образы собираются из исходников. Устанавливать Go и Rust на хосте не нужно.
 
 ```bash

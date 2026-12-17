@@ -1,0 +1,66 @@
+{
+  "uid": "duro-logs",
+  "title": "Duro · Журналы сервисов",
+  "description": "Журналы шлюза, исполнителей и хранилища. All — все сервисы.",
+  "schemaVersion": 41,
+  "version": 3,
+  "editable": false,
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {"from": "now-15m", "to": "now"},
+  "links": [
+    {
+      "type": "link",
+      "title": "Метрики хранилища",
+      "url": "/d/duro-storage",
+      "keepTime": true,
+      "icon": "dashboard"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Сервис",
+        "type": "custom",
+        "query": "router,worker1,worker2,storage",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".+",
+        "current": {"text": "All", "value": "$__all"}
+      },
+      {
+        "name": "search",
+        "label": "Поиск по тексту или ID",
+        "type": "textbox",
+        "query": "",
+        "current": {"text": "", "value": ""}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "logs",
+      "title": "События стенда",
+      "description": "До 500 последних записей. Поиск учитывает регистр.",
+      "datasource": {"type": "loki", "uid": "duro-loki"},
+      "gridPos": {"x": 0, "y": 0, "w": 24, "h": 24},
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service_name=~\"${service:regex}\"} |= ${search:doublequote}",
+          "queryType": "range",
+          "maxLines": 500
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4ebe0">
+  <title>Duro · Нагрузка</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./lab.css">
+  <script type="module" src="./lab.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 52 50" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.3" stroke-linejoin="round">
+        <path d="M25 14v10M11 33v-9h29v9"/>
+        <rect x="14" y="3" width="22" height="15" rx="4" fill="#ffd7a6"/>
+        <rect x="2" y="30" width="19" height="15" rx="4" fill="#afc7e4"/>
+        <path d="M31 34v9a9.5 4 0 0 0 19 0v-9" fill="#c6b6e4"/>
+        <ellipse cx="40.5" cy="34" rx="9.5" ry="4" fill="#ecddff"/>
+      </svg>
+      <h1>Du<span>ro</span></h1>
+      <h2>Балансировка нагрузки</h2>
+    </div>
+    <div class="tools">
+      <a id="home" href="/">← Объекты</a>
+      <a id="grafana" target="_blank" rel="noopener noreferrer">Grafana ↗</a>
+      <a id="grafanaLogs" target="_blank" rel="noopener noreferrer">Логи ↗</a>
+    </div>
+  </header>
+
+  <main>
+    <form id="experiment">
+      <div class="settings">
+        <label>Объекты
+          <select id="count">
+            <option>24</option>
+            <option>100</option>
+            <option>250</option>
+            <option selected>500</option>
+          </select>
+        </label>
+        <label>Тяжёлых <input type="number" id="hot" min="1" max="8" value="6" required></label>
+        <label>Время <input type="number" id="seconds" min="10" max="30" value="18" required> с</label>
+        <button id="start" class="primary" disabled>▶ Запустить</button>
+        <button id="stop" type="button" class="danger" hidden>■ Остановить</button>
+      </div>
+      <div class="run">
+        <div class="line"><strong id="phase" role="status">Подключаемся</strong><b id="timer"></b></div>
+        <progress id="labProgress" value="0" max="18" aria-label="Время нагрузки"></progress>
+      </div>
+    </form>
+
+    <div class="line legend">
+      <div class="legendItems">
+        <span><i></i>Лёгкий объект</span>
+        <span><i class="hot"></i>Тяжёлый объект</span>
+        <span><i class="moved"></i>Сменил владельца</span>
+      </div>
+      <span>Успешные вызовы <b id="calls">–</b> · Ошибки <b id="errors">–</b></span>
+    </div>
+
+    <section id="stage" aria-label="Распределение объектов">
+      <article id="worker1" class="worker"></article>
+      <div id="crossing">
+        <svg viewBox="0 0 124 90" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" aria-hidden="true">
+          <path d="M4 35h110l-9-8m15 28H10l9 8"/>
+          <path d="M39 32 62 20l23 12v26L62 70 39 58Z" fill="#d2e7b6"/>
+          <path d="m39 32 23 12 23-12-23-12Z" fill="#e7f2d8"/>
+          <path d="M62 44v26m-23-38 23 12 23-12"/>
+        </svg>
+        <strong id="moveCount">–</strong>
+        <span>Переносы <br>по нагрузке</span>
+      </div>
+      <article id="worker2" class="worker"></article>
+    </section>
+    <aside id="tileInfo" role="tooltip" hidden></aside>
+    <div id="unassigned" hidden></div>
+
+    <div id="message" role="status"></div>
+    <section class="bottom">
+      <div>
+        <div class="line">
+          <h2>Занятость слотов</h2>
+          <div class="keys"><span>worker1</span><span>worker2</span></div>
+        </div>
+        <div id="chart">
+          <svg viewBox="0 0 510 130" role="img" aria-label="Доля занятых слотов во времени">
+            <path d="M53 12H502M53 60H502M53 108H502" stroke="#c6bcad" stroke-dasharray="4 5"/>
+            <g text-anchor="end">
+              <text x="44" y="16">100%</text><text x="44" y="64">50%</text><text x="44" y="112">0%</text>
+              <text x="502" y="127" id="axisEnd"></text>
+            </g>
+            <text x="53" y="127">0 с</text>
+            <g id="lines"></g>
+          </svg>
+        </div>
+        <details id="rule">
+          <summary>Условия переноса</summary>
+          <p>Оценка = (занятость слотов + заполненность очереди) / 2.</p>
+          <p>Разрыв между оценками должен превышать 0,25 в трёх опросах подряд. Контроллер выбирает перенос, который уменьшит разрыв.</p>
+          <p>При занятости 99% и 50% без очередей разрыв равен (0,99 − 0,50) / 2 = 0,245. Это ниже порога.</p>
+        </details>
+      </div>
+      <div>
+        <h2>Журнал переносов</h2>
+        <div id="moves"></div>
+      </div>
+    </section>
+  </main>
+  <template id="workerTemplate">
+    <div class="machine">
+      <svg viewBox="0 0 74 75" stroke="#1d1b18" stroke-width="2.1" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 22 37 5l33 17v32L37 70 4 54Z" fill="currentColor"/>
+        <path d="M4 22 37 5l33 17-33 16Z" fill="white" fill-opacity=".54"/>
+        <path d="M37 38v32l33-16V22Z" fill="#493826" fill-opacity=".1"/>
+        <g fill="#fffbf5">
+          <rect x="26" y="13" width="22" height="7" rx="2.3"/>
+          <rect x="26" y="23" width="22" height="7" rx="2.3"/>
+          <path d="M30 16.5h2m-2 10h2M38 16.5h6m-6 10h6"/>
+        </g>
+        <path d="m11 35 17 8m-17-2 17 8m-17-2 17 8" stroke-linecap="round"/>
+        <circle cx="60" cy="40" r="3" fill="#fffbf5"/>
+      </svg>
+      <div>
+        <h2></h2>
+        <p class="counts"><span class="load"></span><b class="hotCount"></b></p>
+      </div>
+      <div class="fraction" title="Средняя занятость слотов за последний интервал">
+        <b class="percent"></b>
+        <small>Занятость</small>
+      </div>
+    </div>
+    <div class="slots" aria-label="Занятые слоты"><i></i><i></i><i></i><i></i></div>
+    <div class="line">
+      <span class="running"></span>
+      <span class="waiting"></span>
+    </div>
+    <div class="featured"></div>
+    <div class="tiles"></div>
+    <div class="placeholder" aria-hidden="true"></div>
+  </template>
+</body>
+</html>
