@@ -23,6 +23,28 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestRouteMissesCannotConsumeRenewalCapacity(t *testing.T) {
+	a := newAdmission(newStorageMetrics())
+	for len(a.ordinary) < cap(a.ordinary) {
+		a.ordinary <- struct{}{}
+	}
+	call := func(method string) error {
+		_, err := a.intercept(t.Context(), nil, &grpc.UnaryServerInfo{FullMethod: method},
+			func(context.Context, any) (any, error) { return nil, nil })
+		return err
+	}
+	requireRPCError(t, call(pb.PlacementService_GetOwner_FullMethodName), codes.ResourceExhausted, pb.ErrorCode_ERROR_CODE_OVERLOADED)
+	for _, method := range []string{
+		pb.PlacementService_ListPlacements_FullMethodName,
+		pb.PlacementService_RenewLeases_FullMethodName,
+		pb.ExecutionStateService_ResolveCommit_FullMethodName,
+	} {
+		if err := call(method); err != nil {
+			t.Fatalf("%s blocked by ordinary traffic: %v", method, err)
+		}
+	}
+}
+
 func TestResolveCommitUnderOverload(t *testing.T) {
 	dsn := os.Getenv("DURO_STORAGE_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -100,8 +122,13 @@ func TestResolveCommitUnderOverload(t *testing.T) {
 	work, stop := context.WithCancel(ctx)
 	defer stop()
 	responses := make(chan error, 33)
-	for range cap(responses) {
+	for i := range cap(responses) {
 		go func() {
+			if i%2 == 0 {
+				_, err := placement.GetOwner(work, &pb.GetOwnerRequest{ObjectId: init.Owner.ObjectId})
+				responses <- err
+				return
+			}
 			_, err := placement.ReadObject(work, &pb.ReadObjectRequest{ObjectId: init.Owner.ObjectId})
 			responses <- err
 		}()

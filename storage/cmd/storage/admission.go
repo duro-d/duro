@@ -22,7 +22,7 @@ func newAdmission(metrics *storageMetrics) *admission {
 func reservedRPC(method string) bool {
 	switch method {
 	case pb.ExecutionStateService_ResolveCommit_FullMethodName, pb.ExecutionStateService_CheckDrain_FullMethodName,
-		pb.PlacementService_RegisterControllerTerm_FullMethodName, pb.PlacementService_GetOwner_FullMethodName,
+		pb.PlacementService_RegisterControllerTerm_FullMethodName,
 		pb.PlacementService_AbandonCreate_FullMethodName, pb.PlacementService_BeginTransfer_FullMethodName,
 		pb.PlacementService_FenceTransfer_FullMethodName, pb.PlacementService_FinishTransfer_FullMethodName,
 		pb.PlacementService_RenewLeases_FullMethodName, pb.PlacementService_ListPlacements_FullMethodName:

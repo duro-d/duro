@@ -57,7 +57,7 @@ func (s *storageRPC) GetOwner(ctx context.Context, req *pb.GetOwnerRequest) (*pb
 	if req.GetObjectId() == "" {
 		return nil, invalidExecution()
 	}
-	reply, err := database.GetOwner(ctx, s.reservePool(), req.ObjectId)
+	reply, err := database.GetOwner(ctx, s.db, req.ObjectId)
 	if err != nil {
 		return nil, placementError(ctx, "GetOwner", err)
 	}

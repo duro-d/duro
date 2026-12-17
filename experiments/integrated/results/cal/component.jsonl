@@ -1,0 +1,8 @@
+{"attempted":295,"completed":295,"concurrency":1,"elapsed_ms":2006,"operation":"commit","operations_per_s":147.03758605378462,"p50_ms":6.229884,"p95_ms":9.320264,"p99_ms":10.967464}
+{"attempted":1025,"completed":1025,"concurrency":4,"elapsed_ms":2004,"operation":"commit","operations_per_s":511.2936534982893,"p50_ms":7.157934,"p95_ms":11.172419,"p99_ms":14.199621}
+{"attempted":1395,"completed":1395,"concurrency":8,"elapsed_ms":2008,"operation":"commit","operations_per_s":694.5142156716914,"p50_ms":10.903659,"p95_ms":16.505292,"p99_ms":21.142707}
+{"attempted":1520,"completed":1520,"concurrency":12,"elapsed_ms":2099,"operation":"commit","operations_per_s":723.9910052557808,"p50_ms":14.718176,"p95_ms":21.467192,"p99_ms":25.992552}
+{"attempted":1405,"completed":1405,"concurrency":16,"elapsed_ms":2016,"operation":"commit","operations_per_s":696.6911584170699,"p50_ms":18.166743,"p95_ms":27.494896,"p99_ms":34.312641}
+{"attempted":5270,"completed":5270,"concurrency":4,"elapsed_ms":2000,"operation":"read_local","operations_per_s":2633.8914714625143,"p50_ms":1.359705,"p95_ms":2.65486,"p99_ms":4.459844}
+{"attempted":1195,"completed":1195,"concurrency":4,"elapsed_ms":2003,"operation":"read_confirmed","operations_per_s":596.371628797831,"p50_ms":6.172436,"p95_ms":10.377749,"p99_ms":12.400813}
+{"attempted":326,"completed":326,"concurrency":1,"elapsed_ms":2005,"operation":"renew_32","operations_per_s":162.5613688677333,"p50_ms":5.609259,"p95_ms":8.681819,"p99_ms":10.945119}
